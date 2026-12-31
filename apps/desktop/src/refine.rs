@@ -822,7 +822,7 @@ fn call_completion(endpoint: &str, model: &str, api_key: &str, prompt: &str, max
         .header("Authorization", format!("Bearer {api_key}"))
         .header("Content-Type", "application/json")
         .header("Accept", "application/json")
-        .send_json(&body)
+        .send(body.to_string())
         .map_err(|err| format!("Provider request failed: {}", err))?;
     let status = response.status().as_u16();
     let bytes = response.body_mut().with_config().limit(MAX_RESPONSE_BYTES).read_to_vec()
