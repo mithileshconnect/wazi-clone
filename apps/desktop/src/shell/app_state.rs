@@ -110,6 +110,8 @@ pub struct ComposerExt {
     /// The composer's images, and sent prompts waiting on the server's copy.
     pub attach: Box<attachments::Attach>,
     pub pickers: Box<pickers::Pickers>,
+    /// Per-composer prompt snapshots for Refine/Undo. Kept separate by composer scope.
+    pub refine: rune::Tracked<crate::refine::RefineState>,
     /// What the window's toasts offer back (`undo`).
     pub undos: rune::Tracked<undo::Undos>,
 }

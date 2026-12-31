@@ -247,6 +247,7 @@ pub(crate) use opencode_platform::{askpass, telemetry, wall, wall_ms, web_fetch}
 mod app;
 mod dialogs;
 mod jailbreak;
+mod refine;
 mod wazi;
 mod usage_reset;
 #[cfg(not(target_arch = "wasm32"))]
