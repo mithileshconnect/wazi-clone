@@ -148,10 +148,6 @@ struct RefineConfig {
     include_context: bool,
     primary_has_key: bool,
     secondary_has_key: bool,
-    primary_models: Vec<String>,
-    secondary_models: Vec<String>,
-    primary_models_open: bool,
-    secondary_models_open: bool,
 }
 
 impl Default for RefineConfig {
@@ -214,6 +210,10 @@ struct RefineUiState {
     include_context: bool,
     primary_has_key: bool,
     secondary_has_key: bool,
+    primary_models: Vec<String>,
+    secondary_models: Vec<String>,
+    primary_models_open: bool,
+    secondary_models_open: bool,
 }
 
 impl Default for RefineUiState {
