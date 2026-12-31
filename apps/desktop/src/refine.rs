@@ -866,11 +866,23 @@ pub(crate) fn toolbar(s: &App, p: &Pal, scope: &str) -> Vec<El> {
     let active = s.composer_ext.refine.get(scope).is_some_and(|draft| draft.refined == s.composer.text);
     let busy = s.kernel.slots.get(&REFINE).busy;
     let k = kit(p);
-    let refine = widgets::button(if active { "Undo" } else { "Refine" }, if active { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
-        .disabled(busy)
-        .on_press(|s: &mut App, tx: &mut Tx| press(s, tx))
-        .build(&k)
-        .key(format!("composer-refine-{scope}"));
+    let label = if active { "Undo" } else { "Refine" };
+    let key = format!("composer-refine-{scope}");
+    let mut refine = session_view::composer::ghost_with(
+        p,
+        &key,
+        text(label).font(TextStyle::new(13.0, 530.0).lh(20.0)).color(p.muted),
+        false,
+        false,
+    )
+    .label(label.to_owned())
+    .help(if active { "Restore the original prompt" } else { "Improve the current prompt" }.to_owned())
+    .on_press(|s: &mut App, tx: &mut Tx| press(s, tx));
+    // Keep the exact composer-picker hover fill while the refined version is active.
+    if active {
+        refine = refine.fill(p.hover);
+    }
+    refine = refine.disabled(busy);
     let settings = widgets::button("⚙", ButtonVariant::Ghost)
         .disabled(busy)
         .on_press(|s: &mut App, tx: &mut Tx| open_settings(s, tx))
