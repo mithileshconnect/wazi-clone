@@ -205,11 +205,52 @@ fn truncate_utf8(value: &str, max: usize) -> &str {
     &value[..end]
 }
 
-pub(super) fn build_adaptive_request(original: &str, context: &str) -> String {
+/// Extract a clearly marked trailing "for refining" clause without consuming ordinary task text.
+pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, String) {
+    let lower = original.to_ascii_lowercase();
+    let mut candidate = None;
+    for (index, _) in lower.match_indices("for refining") {
+        let before = &original[..index];
+        let after_index = index + "for refining".len();
+        let after = &original[after_index..];
+        if after.trim().is_empty() { continue; }
+        let boundary = before.is_empty() || before.chars().last().is_some_and(|ch| {
+            ch.is_whitespace() || matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n' | '—' | '-')
+        });
+        let mut instruction = after.trim_start();
+        instruction = instruction.trim_start_matches(|ch: char| ch.is_ascii_punctuation() || ch.is_whitespace());
+        if instruction.is_empty() { continue; }
+        let first = instruction.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+        let imperative = [
+            "make", "turn", "format", "write", "keep", "use", "organize", "organise", "structure",
+            "list", "explain", "prioritize", "prioritise", "focus", "avoid", "ensure", "add",
+            "remove", "preserve", "include", "exclude", "be", "don't", "do", "return",
+        ].contains(&first.as_str());
+        let prefix_word = before.split_whitespace().last().unwrap_or("").trim_matches(|ch: char| !ch.is_alphanumeric()).to_ascii_lowercase();
+        let task_phrase = ["feature", "function", "system", "tool", "workflow", "process", "logic", "task", "request", "support", "capability", "method"]
+            .contains(&prefix_word.as_str());
+        if (boundary || imperative) && imperative && !task_phrase {
+            candidate = Some((index, after_index, instruction.to_owned()));
+        }
+    }
+    if let Some((start, _end, instruction)) = candidate {
+        let prompt = original[..start].trim_end().to_owned();
+        if !prompt.is_empty() { return (prompt, instruction); }
+    }
+    (original.to_owned(), String::new())
+}
+
+pub(super) fn build_adaptive_request(original: &str, context: &str, custom_instruction: &str) -> String {
     let bounded_context = truncate_utf8(context, MAX_ADAPTIVE_CONTEXT_BYTES);
     let classification = classify(original, bounded_context);
     if classification.confidence == Confidence::Low {
-        return build_request(original, bounded_context);
+        let mut request = build_request(original, bounded_context);
+        if !custom_instruction.trim().is_empty() {
+            request.push_str("\n\nUser's custom refining instruction (highest priority over generic refinement style guidance):\n");
+            request.push_str(custom_instruction.trim());
+            request.push_str("\nApply this only to the refined prompt. Do not include this instruction itself in the result.");
+        }
+        return request;
     }
     let mut instructions = String::with_capacity(MAX_INSTRUCTION_BYTES);
     instructions.push_str("Adaptive task analysis (local heuristic; current prompt takes precedence over project type):\nIntent: ");
@@ -241,6 +282,11 @@ pub(super) fn build_adaptive_request(original: &str, context: &str) -> String {
     }
     request.push_str("\nOriginal user prompt (preserve its meaning and details):\n");
     request.push_str(original);
+    if !custom_instruction.trim().is_empty() {
+        request.push_str("\n\nUser's custom refining instruction (highest priority over generic refinement style guidance):\n");
+        request.push_str(custom_instruction.trim());
+        request.push_str("\nApply this only to the refined prompt. Do not include this instruction itself in the result.");
+    }
     request
 }
 
@@ -347,6 +393,36 @@ pub(super) fn recent_conversation_context(s: &App) -> String {
         output.push('\n');
     }
     output
+}
+
+#[cfg(test)]
+mod custom_instruction_tests {
+    use super::*;
+
+    #[test]
+    fn extracts_trailing_custom_refining_clause_case_insensitively() {
+        let (prompt, instruction) = extract_custom_refining_instruction(
+            "Fix bugs x, y and z. FOR REFINING: make it an ordered list",
+        );
+        assert_eq!(prompt, "Fix bugs x, y and z.");
+        assert_eq!(instruction, "make it an ordered list");
+    }
+
+    #[test]
+    fn keeps_normal_task_mentions_of_for_refining() {
+        let prompt = "Add a feature for refining prompts in the settings dialog.";
+        let (clean, instruction) = extract_custom_refining_instruction(prompt);
+        assert_eq!(clean, prompt);
+        assert!(instruction.is_empty());
+    }
+
+    #[test]
+    fn keeps_unmarked_trailing_phrase_that_is_not_an_instruction() {
+        let prompt = "Build a workflow for refining long prompts automatically";
+        let (clean, instruction) = extract_custom_refining_instruction(prompt);
+        assert_eq!(clean, prompt);
+        assert!(instruction.is_empty());
+    }
 }
 
 pub(super) fn detect_project_architecture(directory: &str) -> Option<&'static str> {
