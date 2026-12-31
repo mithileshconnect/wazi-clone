@@ -1,6 +1,7 @@
 //! Lightweight, local prompt adaptation. No model calls, embeddings, or runtime dependencies.
 
 use super::build_request;
+use crate::{App, Route};
 
 const MAX_ADAPTIVE_CONTEXT_BYTES: usize = 6 * 1024;
 const MAX_INSTRUCTION_BYTES: usize = 3 * 1024;
@@ -272,3 +273,60 @@ fn protected_fragments(text: &str) -> Vec<String> {
     }
     out
 }
+
+fn recent_conversation_context(s: &App) -> String {
+    let Route::Session { id, .. } = &*s.route else { return String::new() };
+    let Some(transcript) = s.transcripts.get(id) else { return String::new() };
+    let mut excerpts = Vec::new();
+    for message in transcript.messages.iter().rev() {
+        let excerpt = match message {
+            opencode_kit::model::Message::User { text, .. } => {
+                Some(("User", text.prefix(700).trim().to_owned()))
+            }
+            opencode_kit::model::Message::Assistant(assistant) => assistant.parts.iter().rev().find_map(|part| {
+                if let opencode_kit::model::Part::Text { text } = part {
+                    let value = text.prefix(700).trim().to_owned();
+                    (!value.is_empty()).then_some(("Assistant", value))
+                } else {
+                    None
+                }
+            }),
+            _ => None,
+        };
+        if let Some((role, text)) = excerpt.filter(|(_, text)| !text.is_empty()) {
+            excerpts.push((role, text));
+            if excerpts.len() == 6 { break; }
+        }
+    }
+    excerpts.reverse();
+    let mut output = String::new();
+    for (role, text) in excerpts {
+        if output.len() >= 2_400 { break; }
+        let remaining = 2_400usize.saturating_sub(output.len());
+        let limit = remaining.saturating_sub(role.len() + 4);
+        if limit == 0 { break; }
+        let mut end = text.len().min(limit.min(700));
+        while !text.is_char_boundary(end) { end -= 1; }
+        if end == 0 { continue; }
+        output.push_str(role);
+        output.push_str(": ");
+        output.push_str(&text[..end]);
+        output.push('\n');
+    }
+    output
+}
+
+fn detect_project_architecture(directory: &str) -> Option<&'static str> {
+    let root = std::path::Path::new(directory);
+    let has = |name: &str| root.join(name).is_dir();
+    if root.join("Cargo.toml").is_file() && has("apps") && has("crates") {
+        Some("Rust workspace organized into apps/ and crates/")
+    } else if root.join("package.json").is_file() && has("apps") && has("packages") {
+        Some("JavaScript/TypeScript monorepo organized into apps/ and packages/")
+    } else if has("src") {
+        Some("conventional src/ application layout")
+    } else {
+        None
+    }
+}
+
