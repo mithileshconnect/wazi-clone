@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - build/windows-x64
     paths:
       - 'apps/**'
       - 'crates/**'
