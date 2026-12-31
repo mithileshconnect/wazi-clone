@@ -1,0 +1,108 @@
+name: Wazi Code Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/**'
+      - 'crates/**'
+      - 'wazi/**'
+      - 'scripts/**'
+      - 'Build-Wazi.ps1'
+      - 'Install.bat'
+      - '.github/workflows/wazi-windows.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-2025
+    timeout-minutes: 180
+    env:
+      CARGO_INCREMENTAL: '0'
+      OPENCODE_RUNE_BUILD_CHANNEL: local
+    steps:
+      - name: Check out fork
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.5'
+
+      - name: Install Rust toolchain and Windows target
+        shell: pwsh
+        run: |
+          rustup toolchain install
+          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed.' }
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Windows MSVC target installation failed.' }
+
+      - name: Build Wazi Code
+        shell: pwsh
+        run: |
+          ./Build-Wazi.ps1 -Optimized
+          if ($LASTEXITCODE -ne 0) { throw 'Build-Wazi.ps1 failed.' }
+
+      - name: Verify installer package
+        shell: pwsh
+        run: |
+          $package = Join-Path $PWD 'target/Wazi Code'
+          $required = @(
+            'Wazi Code.exe',
+            'Wazi Connect.exe',
+            'gh.exe',
+            'opencode-cli.exe',
+            'opencode-cli.version',
+            'Install.bat',
+            'Install-Wazi.ps1',
+            'LICENSE',
+            'THIRD_PARTY_NOTICES.md',
+            'START-HERE.txt',
+            'Wazi.profile.md',
+            'Browser/index.json',
+            'Browser/engine.tar.zst'
+          )
+          foreach ($file in $required) {
+            $path = Join-Path $package $file
+            if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "Package is missing required file: $file"
+            }
+          }
+          if ((Get-Item (Join-Path $package 'Wazi Code.exe')).Length -lt 1MB) {
+            throw 'Wazi Code.exe is unexpectedly small.'
+          }
+          Write-Host "Verified package contents in $package"
+
+      - name: Create Windows ZIP and checksum
+        shell: pwsh
+        run: |
+          $version = '0.9.0'
+          $package = Join-Path $PWD 'target/Wazi Code'
+          $out = Join-Path $PWD 'target/Wazi-Code-Windows'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $zip = Join-Path $out "Wazi-Code-$version-Windows-x64.zip"
+          Compress-Archive -Path (Join-Path $package '*') -DestinationPath $zip -CompressionLevel Optimal -Force
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS') -Encoding ascii -Value "$hash  $(Split-Path -Leaf $zip)"
+          Write-Host "Created $zip"
+          Write-Host "SHA256 $hash"
+
+      - name: Upload installable Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wazi-Code-Windows-x64
+          path: target/Wazi-Code-Windows/*
+          if-no-files-found: error
+          retention-days: 14
