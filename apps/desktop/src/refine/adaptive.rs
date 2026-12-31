@@ -207,6 +207,7 @@ fn truncate_utf8(value: &str, max: usize) -> &str {
 
 /// Extract a clearly marked trailing "for refining" clause without consuming ordinary task text.
 pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, String) {
+    // Keep byte offsets while normalizing words: marker matching is case- and punctuation-insensitive.
     let mut words: Vec<(String, usize, usize)> = Vec::new();
     let mut start = None;
     for (index, ch) in original.char_indices() {
@@ -222,44 +223,54 @@ pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, St
 
     let mut candidate = None;
     for pair in words.windows(2) {
-        if pair[0].0 != "for" || pair[1].0 != "refining" {
-            continue;
-        }
-        // Only punctuation/whitespace may separate the two marker words.
-        if original[pair[0].2..pair[1].1].chars().any(char::is_alphanumeric) {
-            continue;
-        }
+        if pair[0].0 != "for" || pair[1].0 != "refining" { continue; }
         let before = &original[..pair[0].1];
-        let after = &original[pair[1].2..];
-        if after.trim().is_empty() {
-            continue;
-        }
-        let mut instruction = after.trim_start();
+        let after_marker = &original[pair[1].2..];
+        let mut instruction = after_marker.trim_start();
+        if instruction.is_empty() { continue; }
         instruction = instruction.trim_start_matches(|ch: char| ch.is_ascii_punctuation() || ch.is_whitespace());
-        if instruction.is_empty() {
-            continue;
+        if instruction.is_empty() { continue; }
+
+        let mut directive = instruction.split_whitespace().map(|word| {
+            word.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '\'').to_ascii_lowercase()
+        });
+        let mut first = directive.next().unwrap_or_default();
+        if ["please", "kindly", "just"].contains(&first.as_str()) {
+            first = directive.next().unwrap_or_default();
         }
-        let first = instruction.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
         let imperative = [
             "make", "turn", "format", "write", "keep", "use", "organize", "organise", "structure",
             "list", "explain", "prioritize", "prioritise", "focus", "avoid", "ensure", "add",
-            "remove", "preserve", "include", "exclude", "be", "don't", "do", "return",
+            "remove", "preserve", "include", "exclude", "be", "do", "return", "convert",
+            "rewrite", "arrange", "present", "retain", "maintain", "show", "summarize",
+            "summarise", "shorten", "expand", "clarify", "combine", "separate", "rank",
+            "sort", "output", "group", "prefer", "emphasize", "emphasise", "state",
         ].contains(&first.as_str());
+        if !imperative { continue; }
+
         let prefix_word = before.split_whitespace().last().unwrap_or("")
             .trim_matches(|ch: char| !ch.is_alphanumeric()).to_ascii_lowercase();
+        // A marker completing a noun phrase is part of the agent's task, not a user suffix.
         let task_phrase = [
             "feature", "function", "system", "tool", "workflow", "process", "logic", "task",
-            "request", "support", "capability", "method",
+            "request", "support", "capability", "method", "command", "option", "screen",
+            "interface", "ui", "setting", "button", "model", "prompt", "pipeline", "component",
         ].contains(&prefix_word.as_str());
-        if imperative && !task_phrase {
+        if task_phrase { continue; }
+
+        let prior_boundary = before.trim_end().chars().last().is_some_and(|ch| {
+            matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n' | '—' | '–')
+        });
+        let marker_separator = after_marker.trim_start().chars().next().is_some_and(|ch| {
+            matches!(ch, ':' | ';' | ',' | '—' | '–' | '-' | '!')
+        });
+        if prior_boundary || marker_separator {
             candidate = Some((pair[0].1, instruction.to_owned()));
         }
     }
     if let Some((marker_start, instruction)) = candidate {
         let prompt = original[..marker_start].trim_end().to_owned();
-        if !prompt.is_empty() {
-            return (prompt, instruction);
-        }
+        if !prompt.is_empty() { return (prompt, instruction); }
     }
     (original.to_owned(), String::new())
 }
@@ -339,7 +350,7 @@ pub(super) fn protect_result(original: &str, refined: &str) -> String {
     refined.to_owned()
 }
 
-fn content_word_coverage(original: &str, refined: &str) -> f32 {
+fn content_words(text: &str) -> std::collections::HashSet<String> {
     const STOP: &[&str] = &[
         "a", "an", "the", "and", "or", "but", "if", "then", "so", "to", "of", "in", "on",
         "at", "for", "from", "with", "without", "by", "as", "is", "are", "was", "were",
@@ -347,25 +358,38 @@ fn content_word_coverage(original: &str, refined: &str) -> f32 {
         "you", "your", "my", "our", "they", "them", "their", "he", "she", "what", "which",
         "who", "when", "where", "why", "how", "do", "does", "did", "have", "has", "had",
         "can", "could", "would", "should", "will", "shall", "may", "might", "must", "just",
-        "very", "really", "not", "no",
+        "very", "really",
     ];
-    let words = |text: &str| -> std::collections::HashSet<String> {
-        text.split(|ch: char| !ch.is_alphanumeric())
-            .filter(|word| {
-                word.chars().count() > 2
-                    && !STOP.contains(&word.to_ascii_lowercase().as_str())
-            })
-            .map(str::to_ascii_lowercase)
-            .collect()
-    };
-    let source = words(original);
-    // Sparse prompts often need wording changes to become clearer; a vocabulary-retention
-    // threshold is meaningful only for longer prompts containing multiple distinct details.
-    if source.len() < 12 { return 1.0; }
-    let output = words(refined);
-    source.intersection(&output).count() as f32 / source.len() as f32
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| word.chars().count() > 2 && !STOP.contains(&word.to_ascii_lowercase().as_str()))
+        .map(str::to_ascii_lowercase)
+        .collect()
 }
 
+fn content_word_coverage(original: &str, refined: &str) -> f32 {
+    let source = content_words(original);
+    // Short prompts remain eligible for ordinary improvements. Detailed prompts get both
+    // whole-prompt and per-sentence checks so a dropped sentence cannot hide in the average.
+    if source.len() < 12 { return 1.0; }
+    let output = content_words(refined);
+    let overall = source.intersection(&output).count() as f32 / source.len() as f32;
+    if overall < 0.70 { return overall; }
+
+    let mut clauses = 0usize;
+    for segment in original.split(|ch: char| matches!(ch, '.' | '!' | '?' | ';' | '\n')) {
+        let terms = content_words(segment);
+        if terms.is_empty() { continue; }
+        clauses += 1;
+        let retained = terms.intersection(&output).count();
+        let required = if terms.len() <= 2 {
+            terms.len()
+        } else {
+            ((terms.len() as f32) * 0.55).ceil() as usize
+        };
+        if retained < required { return 0.0; }
+    }
+    if clauses == 0 { 1.0 } else { overall }
+}
 fn token_similarity(left: &str, right: &str) -> f32 {
     use std::collections::HashSet;
     let words = |text: &str| -> HashSet<String> {
@@ -383,7 +407,7 @@ fn token_similarity(left: &str, right: &str) -> f32 {
 
 fn has_negation(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    ["do not", "don't", "must not", "never", "without", "no ", "only", "exactly"].iter().any(|needle| lower.contains(needle))
+    ["do not", "don't", "must not", "never", "without", "no ", "only", "exactly", "wasn't", "isn't", "aren't", "doesn't", "didn't", "can't", "cannot"].iter().any(|needle| lower.contains(needle))
 }
 
 fn protected_fragments(text: &str) -> Vec<String> {

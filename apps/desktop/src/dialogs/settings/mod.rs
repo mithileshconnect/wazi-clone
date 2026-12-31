@@ -180,6 +180,10 @@ impl SettingsHost for App {
         crate::projects::open_project_dialog_in_settings(self, tx);
     }
 
+    fn open_refine_settings(&mut self, tx: &mut Tx) {
+        crate::refine::open_settings(self, tx);
+    }
+
     fn server_directory(&self) -> Option<&str> {
         crate::start_location::server_directory(self)
     }

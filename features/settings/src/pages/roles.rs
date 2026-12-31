@@ -407,12 +407,40 @@ fn title_model_row<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El 
 
 /// Fallback title generation card on Settings > Models while the Model roles experiment is off
 /// (`TitleModelPreference`, `roles.tsx`).
+fn refine_settings_row<H: SettingsHost + 'static>(p: &Pal) -> El {
+    let control = row()
+        .key("settings-refine-provider-control")
+        .role("button")
+        .label_static("Settings")
+        .h(28.0)
+        .px(10.0)
+        .center_y()
+        .radius(6.0)
+        .focus_default(p)
+        .hover(p.layer2)
+        .press(p.pressed)
+        .on_press(|s: &mut H, tx: &mut Tx| s.open_refine_settings(tx))
+        .child(text("Settings").font(CTRL).color(p.text));
+    crate::setting(
+        p,
+        "settings-refining-model",
+        "Refining model",
+        "Choose the provider and model used to refine prompts, and manage its API key.",
+        control,
+    )
+}
+
+/// Title-generation and prompt-refinement preferences on Settings > Models.
 pub fn title_model_section<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     col()
         .key("settings-models-preferences")
         .w_full()
         .mb(12.0)
-        .child(crate::list(p, "settings-models-title-model-list", vec![title_model_row(s, p)]))
+        .child(crate::list(
+            p,
+            "settings-models-title-model-list",
+            vec![title_model_row(s, p), refine_settings_row::<H>(p)],
+        ))
 }
 
 fn subagent_title(entry: &SubagentEntry) -> String {

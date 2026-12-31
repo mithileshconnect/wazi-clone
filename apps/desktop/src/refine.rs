@@ -365,7 +365,7 @@ fn validate_config(config: &RefineConfig, primary_key_present: bool, secondary_k
     Ok(())
 }
 
-fn open_settings(s: &mut App, tx: &mut Tx) {
+pub(crate) fn open_settings(s: &mut App, tx: &mut Tx) {
     ensure_loaded(s);
     s.close_picker(false);
     s.composer.focused = false;
@@ -398,7 +398,7 @@ fn undo(s: &mut App, tx: &mut Tx) -> bool {
     };
     if s.composer.text != snapshot.refined {
         s.composer_ext.refine.invalidate(&scope);
-        crate::status_toast::say(s, "Refine", "The draft changed after refinement, so there is no matching version to undo.");
+
         tx.instant();
         return false;
     }
@@ -439,7 +439,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
     let original = s.composer.text.clone();
     let (prompt_original, custom_refining) = adaptive::extract_custom_refining_instruction(&original);
     if original.trim().is_empty() {
-        crate::status_toast::say(s, "Refine", "Write a prompt first.");
+
         return;
     }
     if original.len() > MAX_PROMPT_BYTES {
@@ -447,7 +447,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
         return;
     }
     if s.kernel.slots.get(&REFINE).busy {
-        crate::status_toast::say(s, "Refine", "A refinement request is already running.");
+
         return;
     }
     if let Err(err) = validate_config(&config, config.primary_has_key, config.secondary_has_key) {
@@ -479,7 +479,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
     };
     let store = secrets::default_store();
     s.kernel.slots.get_mut(&REFINE).busy = true;
-    crate::status_toast::say(s, "Refine", "Refining the current draft…");
+
     s.job(move |_server| {
         #[cfg(target_arch = "wasm32")]
         let result: Result<String, String> = Err("Prompt refinement requires the native desktop build.".to_owned());
@@ -515,7 +515,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
             match result {
                 Ok(refined) => {
                     if scope_key(s) != scope_for_reply || s.composer.text != original {
-                        crate::status_toast::say(s, "Refine", "The draft changed while the request was running. The result was discarded.");
+                        crate::status_toast::fail(s, "Refine", "The draft changed while refinement was running; the result was discarded.");
                         return;
                     }
                     let refined = adaptive::protect_result(&prompt_for_request, refined.trim());
@@ -534,7 +534,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
                     s.composer.focused = true;
                     tx.focus("prompt", false);
                     tx.instant();
-                    crate::status_toast::succeed(s, "Refine", "Prompt refined. Review it before sending.");
+
                 }
                 Err(err) => crate::status_toast::fail(s, "Refine failed", &err),
             }
@@ -880,7 +880,7 @@ fn test_and_save(s: &mut App, _tx: &mut Tx) {
                     state.secondary_has_key = secondary_saved;
                     persist_config(&saved);
                     state.message = Some(("Connection tested and settings saved.".to_owned(), false));
-                    crate::status_toast::succeed(s, "Refine", "Provider settings saved. You can now refine a draft.");
+
                 }
                 Err(err) => {
                     let message = if primary_saved {
@@ -943,7 +943,7 @@ fn fetch_models(s: &mut App, primary: bool, _tx: &mut Tx) {
                         state.secondary_models_open = true;
                     }
                     state.message = Some((format!("Fetched {} models. Choose one from the dropdown.", if primary { state.primary_models.len() } else { state.secondary_models.len() }), false));
-                    crate::status_toast::succeed(s, "Refine models", "Available models fetched.");
+
                 }
                 Err(err) => {
                     state.message = Some((err.clone(), true));
@@ -1058,7 +1058,7 @@ fn forget_keys(s: &mut App, _tx: &mut Tx) {
             let config = config_from_ui(state);
             persist_config(&config);
             state.message = Some((if removed { "Saved API keys cleared from the OS credential store.".to_owned() } else { "Key storage is unavailable in this build.".to_owned() }, !removed));
-            crate::status_toast::say(s, "Refine", "Saved provider credentials were cleared.");
+
             tx.animated();
         }) as crate::jobs::Apply
     });

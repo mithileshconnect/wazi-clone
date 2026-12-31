@@ -431,6 +431,8 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     fn on_settings_changed(&mut self) {}
     /// Opens the New navigation Row layout editor dialog (`settings-page.tsx:41-47`, `opencode#67795`).
     fn open_navigation_layout_editor(&mut self, _tx: &mut Tx) {}
+    /// Opens Wazi prompt-refinement provider settings from Settings > Models.
+    fn open_refine_settings(&mut self, _tx: &mut Tx) {}
     /// Migrates legacy tab groups, pin folders, and Recent pins into `navigation.groups` /
     /// `navigation.pins` on New navigation's first enable (`experimental.tsx:29-65`, `opencode#67795`).
     fn migrate_new_navigation(&mut self) {}
