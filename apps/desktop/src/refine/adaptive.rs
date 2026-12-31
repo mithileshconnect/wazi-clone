@@ -89,7 +89,7 @@ struct Classification { domains: Vec<(Domain, u8)>, intent: Intent, confidence: 
 
 fn count_matches(text: &str, terms: &[&str]) -> u8 {
     terms.iter().filter(|term| {
-        if term.len() <= 3 {
+        if term.len() <= 4 {
             text.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == *term)
         } else {
             text.contains(*term)
@@ -139,7 +139,7 @@ fn context_mentions_domain(context: &str, domain: Domain) -> bool {
         Domain::VideoAudio => &["remotion", "ffmpeg", "video", "audio"],
         Domain::Debugging | Domain::Creative | Domain::Writing | Domain::Research | Domain::General => &[],
     };
-    terms.iter().any(|term| context.contains(term))
+    count_matches(context, terms) > 0
 }
 
 fn intent_instruction(intent: Intent) -> &'static str {
