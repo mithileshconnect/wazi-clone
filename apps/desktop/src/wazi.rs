@@ -105,6 +105,25 @@ pub(crate) fn badge(s: &App) -> String {
         None => format!("Instructions · {name}"),
     }
 }
+/// Compact guidance for Refine. Only the currently selected profile/one-shot skill is
+/// included; the installed skill catalog is never scanned or forwarded.
+pub(crate) fn refine_context(s: &App) -> Option<String> {
+    let shelf = s.kernel.slots.get(&SHELF);
+    let mut parts = Vec::new();
+    if let Some(custom) = shelf.custom.as_deref().filter(|value| !value.trim().is_empty()) {
+        let custom = custom.trim();
+        let mut end = custom.len().min(360);
+        while !custom.is_char_boundary(end) { end -= 1; }
+        parts.push(format!("Active custom Wazi instructions (excerpt): {}", &custom[..end]));
+    } else if let Some(profile) = PROFILES.get(shelf.profile).filter(|profile| !profile.body.is_empty()) {
+        parts.push(format!("Active Wazi profile: {} — {}", profile.name, profile.summary));
+    }
+    if let Some(skill) = shelf.next.and_then(|index| SKILLS.get(index)) {
+        parts.push(format!("Selected one-shot skill: {} — {}", skill.name, skill.summary));
+    }
+    if parts.is_empty() { None } else { Some(parts.join("\n")) }
+}
+
 pub(crate) fn compose(s: &mut App, mut prompt: String) -> String {
     let jailbreak = cur_jailbreak(s);
     let shelf = s.kernel.slots.get_mut(&SHELF);
