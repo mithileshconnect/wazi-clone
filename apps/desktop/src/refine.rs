@@ -56,11 +56,6 @@ impl RefineState {
         self.drafts.insert(scope, RefinedDraft { original, refined });
     }
 
-    /// Remove and return the original text for Undo. Other composer scopes remain untouched.
-    pub(crate) fn undo(&mut self, scope: &str) -> Option<String> {
-        self.drafts.remove(scope).map(|draft| draft.original)
-    }
-
     /// Drop a snapshot when the user edits the draft after accepting a refinement.
     pub(crate) fn invalidate(&mut self, scope: &str) {
         self.drafts.remove(scope);
@@ -358,11 +353,10 @@ fn undo(s: &mut App, tx: &mut Tx) -> bool {
     if s.composer.text != snapshot.refined {
         s.composer_ext.refine.invalidate(&scope);
         crate::status_toast::say(s, "Refine", "The draft changed after refinement, so there is no matching version to undo.");
+        tx.instant();
         return false;
     }
-    let Some(original) = s.composer_ext.refine.undo(&scope) else {
-        return false;
-    };
+    let original = snapshot.original.clone();
     s.composer.text = original;
     s.composer.mark_edited();
     let end = s.composer.text.len();
@@ -469,12 +463,14 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
                         crate::status_toast::fail(s, "Refine", "The provider returned an empty or oversized prompt.");
                         return;
                     }
-                    s.composer_ext.refine.set(scope_for_reply.clone(), original.clone(), refined.clone());
-                    s.composer.text = refined;
+                    s.composer.text = refined.clone();
                     s.composer.mark_edited();
                     let end = s.composer.text.len();
                     s.composer.set_selection(end, end);
                     s.composer_on_change(tx);
+                    // Persist the snapshot after ComposerHost has compared its guards. The
+                    // tracked state change then invalidates every toolbar layout, including docked.
+                    s.composer_ext.refine.set(scope_for_reply.clone(), original.clone(), refined);
                     s.composer.focused = true;
                     tx.focus("prompt", false);
                     tx.instant();
@@ -1047,11 +1043,12 @@ mod state_tests {
     use super::*;
 
     #[test]
-    fn undo_is_scoped_to_one_composer() {
+    fn snapshots_are_scoped_to_one_composer() {
         let mut state = RefineState::default();
         state.set("session-a", "first".into(), "refined first".into());
         state.set("session-b", "second".into(), "refined second".into());
-        assert_eq!(state.undo("session-a").as_deref(), Some("first"));
+        assert_eq!(state.get("session-a").map(|d| d.original.as_str()), Some("first"));
+        state.invalidate("session-a");
         assert_eq!(state.get("session-b").map(|d| d.refined.as_str()), Some("refined second"));
     }
 

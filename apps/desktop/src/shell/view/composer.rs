@@ -22,7 +22,7 @@ pub(super) use dock::{
 // ---------------------------------------------------------------------------------------------
 // Composer and status bar
 
-fn composer_on_change_guards(s: &App) -> (u64, u64, u64, u64, u64, u64, u64) {
+fn composer_on_change_guards(s: &App) -> (u64, u64, u64, u64, u64, u64, u64, u64) {
     let slots = &s.kernel.slots;
     (
         dock::dictation_stamp(s),
@@ -32,6 +32,7 @@ fn composer_on_change_guards(s: &App) -> (u64, u64, u64, u64, u64, u64, u64) {
         slots.version(&crate::quote::QUOTE),
         slots.version(&crate::suggestions::SUGGEST),
         rune::Tracked::version(s.composer_ext.attach.queue_tracked()),
+        rune::Tracked::version(&s.composer_ext.refine),
     )
 }
 
@@ -410,6 +411,7 @@ impl ComposerHost for App {
         self.kernel.slots.get(&crate::suggestions::SUGGEST).state.held_height()
     }
     fn composer_on_change(&mut self, tx: &mut Tx) {
+        let before = composer_on_change_guards(self);
         let refine_scope = crate::refine::scope_key(self);
         let refine_matches_current = self
             .composer_ext
@@ -419,7 +421,6 @@ impl ComposerHost for App {
         if !refine_matches_current {
             self.composer_ext.refine.invalidate(&refine_scope);
         }
-        let before = composer_on_change_guards(self);
         crate::dictation::dismiss_error(self);
         crate::plugin_host::services::composer_state::on_composer_edit(self);
         crate::tab_hints::cancel(self, tx);
