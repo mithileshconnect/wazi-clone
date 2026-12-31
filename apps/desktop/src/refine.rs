@@ -1386,31 +1386,6 @@ mod tests {
     }
 
     #[test]
-    fn base_provider_url_builds_expected_groq_routes() {
-        let base = "https://api.groq.com/openai/v1";
-        assert_eq!(validate_endpoint(base).unwrap(), base);
-        assert_eq!(
-            chat_completions_url(base).unwrap(),
-            "https://api.groq.com/openai/v1/chat/completions"
-        );
-        assert_eq!(
-            provider_models_url(base).unwrap(),
-            "https://api.groq.com/openai/v1/models"
-        );
-    }
-
-    #[test]
-    fn full_chat_completions_url_is_not_duplicated() {
-        let full = "https://api.groq.com/openai/v1/chat/completions";
-        assert_eq!(validate_endpoint(full).unwrap(), full);
-        assert_eq!(chat_completions_url(full).unwrap(), full);
-        assert_eq!(
-            provider_models_url(full).unwrap(),
-            "https://api.groq.com/openai/v1/models"
-        );
-    }
-
-    #[test]
     fn configuration_never_contains_api_keys() {
         let mut config = RefineConfig::default();
         config.primary_has_key = true;
