@@ -201,7 +201,7 @@ pub(super) fn items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
         (s.narrow(), s.layout.narrow.sm()),
         crate::keymap::overrides::version(),
         crate::speech::listening(s),
-        (queues, editing_ready, has_queue, meta.has_effort),
+        (queues, editing_ready, has_queue, meta.has_effort, rune::Tracked::version(&s.composer_ext.refine)),
         (
             &meta.selected.model,
             &meta.selected.agent,
@@ -328,6 +328,7 @@ fn items_inner(
         if effort_shows {
             out.push(hidden(session_view::pickers::view::effort_trigger(s, p, &model.variant, fold.chevrons)));
         }
+        out.extend(crate::refine::toolbar(s, p, scope));
         if let Some(sp) = session_view::pickers::view::speed_trigger(s, p, fold.chevrons) {
             out.push(hidden(sp));
         }
@@ -406,6 +407,9 @@ fn folds(
             sum += w;
             count += 1;
         };
+        // Keep Refine and its settings control visible even when the model/agent pickers fold.
+        push(narrow::text_w("Refine", UI_MED) + 22.0);
+        push(28.0);
         if let Some(w) = shell_w {
             push(w);
         }
