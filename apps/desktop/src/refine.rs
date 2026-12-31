@@ -260,8 +260,9 @@ fn ensure_loaded(s: &mut App) {
     state.secondary_model = TextEdit::new(&config.secondary_model);
     state.strategy = config.strategy;
     state.include_context = config.include_context;
-    state.primary_has_key = config.primary_has_key;
-    state.secondary_has_key = config.secondary_has_key;
+    let credential_store = secrets::default_store();
+    state.primary_has_key = secrets::get_in(&credential_store, KEYRING_NAMESPACE, PRIMARY_KEY).is_some();
+    state.secondary_has_key = secrets::get_in(&credential_store, KEYRING_NAMESPACE, SECONDARY_KEY).is_some();
     state.loaded = true;
 }
 
@@ -389,15 +390,16 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
     let config = config_from_ui(s.kernel.slots.get(&REFINE));
     if !config.primary_has_key {
         open_settings(s, tx);
-        crate::status_toast::say(s, "Refine", "Configure a provider and save its API key first.");
+        crate::status_toast::fail(s, "Refine", "No provider is configured. Open Refine settings and save a provider API key first.");
         return;
     }
     if config.strategy != Strategy::Primary && !config.secondary_has_key {
         open_settings(s, tx);
-        crate::status_toast::say(s, "Refine", "Add the secondary provider API key to use this strategy.");
+        crate::status_toast::fail(s, "Refine", "The secondary provider is not configured. Save its API key in Refine settings first.");
         return;
     }
     let original = s.composer.text.clone();
+    let (prompt_original, custom_refining) = adaptive::extract_custom_refining_instruction(&original);
     if original.trim().is_empty() {
         crate::status_toast::say(s, "Refine", "Write a prompt first.");
         return;
@@ -417,6 +419,8 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
     }
 
     let scope_for_reply = scope.clone();
+    let prompt_for_request = prompt_original.clone();
+    let custom_for_request = custom_refining.clone();
     let directory = s.composer_directory();
     let session_title = match &*s.route {
         Route::Session { id, .. } => s.session(id).map(|session| session.title.to_string()).unwrap_or_default(),
@@ -457,7 +461,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
             } else {
                 String::new()
             };
-            let prompt = adaptive::build_adaptive_request(&original, &context);
+            let prompt = adaptive::build_adaptive_request(&prompt_for_request, &context, &custom_for_request);
             let primary_key = secrets::get_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY)
                 .ok_or_else(|| "The primary API key is missing from the OS credential store. Open /refine settings and save it again.".to_owned())?;
             let secondary_key = if config.strategy == Strategy::Primary {
@@ -476,7 +480,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
                         crate::status_toast::say(s, "Refine", "The draft changed while the request was running. The result was discarded.");
                         return;
                     }
-                    let refined = adaptive::protect_result(&original, refined.trim());
+                    let refined = adaptive::protect_result(&prompt_for_request, refined.trim());
                     if refined.is_empty() || refined.len() > MAX_PROMPT_BYTES {
                         crate::status_toast::fail(s, "Refine", "The provider returned an empty or oversized prompt.");
                         return;
@@ -1059,6 +1063,7 @@ fn settings_card(s: &App, p: &Pal) -> El {
     // cannot push Test & Save / Forget / Done beyond the bottom of the dialog.
     let mut body = col().w_full().gap(10.0)
         .child(text("Refine prompts with an OpenAI-compatible Chat Completions API. Provider requests are made directly from Wazi.").font(widgets::BODY).color(p.muted).wrap())
+        .child(text("Tip: Groq is the preferred free-provider option; NVIDIA NIM is another option. Try the GPT-OSS 120B model where available. Check each provider's current free-tier limits.").font(widgets::BODY).color(p.accent).wrap())
         .child(text("Primary provider").font(widgets::BODY_MED).color(p.text))
         .child(field(p, "refine-primary-endpoint", "API endpoint", &state.primary_endpoint, primary_endpoint_edit, "https://api.example.com/v1/chat/completions", false, busy))
         .child(field(p, "refine-primary-model", "Model", &state.primary_model, primary_model_edit, "provider/model-name", false, busy))
