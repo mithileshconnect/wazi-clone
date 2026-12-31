@@ -25,10 +25,10 @@ impl Domain {
             Self::Software => &["software", "code", "function", "api", "rust", "python", "typescript", "javascript", "module", "crate", "database", "backend", "frontend", "algorithm", "architecture", "integration", "implement", "compile", "repository"],
             Self::UiUx => &["ui", "ux", "interface", "layout", "responsive", "component", "accessibility", "navigation", "design system", "visual hierarchy", "interaction", "button", "screen", "wireframe"],
             Self::Debugging => &["debug", "debugging", "bug", "error", "crash", "fails", "failure", "stack trace", "panic", "not working", "unexpected", "reproduce", "root cause", "exception", "broken"],
-            Self::Game => &["game", "gameplay", "mechanic", "physics", "collision", "player", "npc", "level design", "roblox", "unity", "unreal", "godot", "controls", "quest", "inventory"],
-            Self::AiMl => &["ai", "machine learning", "llm", "language model", "neural", "inference", "embedding", "training", "dataset", "prompt", "agent", "classifier", "transformer", "tokenization", "rag"],
+            Self::Game => &["game", "gameplay", "mechanic", "physics", "collision", "player", "npc", "level", "game level", "level design", "roblox", "unity", "unreal", "godot", "controls", "quest", "inventory"],
+            Self::AiMl => &["ai", "machine learning", "llm", "language model", "neural", "inference", "embedding", "training", "dataset", "prompt", "agent", "classifier", "transformer", "tokenization", "rag", "retrieval augmented generation", "inference latency", "neural network", "model inference"],
             Self::DevOps => &["deploy", "deployment", "docker", "ci/cd", "pipeline", "kubernetes", "cloud", "infrastructure", "github actions", "monitoring", "logging", "server", "release", "container"],
-            Self::Data => &["data", "analytics", "csv", "sql", "query", "dashboard", "metrics", "statistics", "visualization", "dataset", "etl", "reporting", "warehouse"],
+            Self::Data => &["data", "analytics", "csv", "sql", "query", "dashboard", "metrics", "statistics", "visualization", "dataset", "etl", "report", "reporting", "data analysis", "warehouse"],
             Self::Automation => &["automation", "automate", "workflow", "n8n", "trigger", "webhook", "cron", "schedule", "orchestration", "integration", "task runner"],
             Self::Creative => &["graphic", "illustration", "branding", "logo", "poster", "art direction", "color palette", "typography", "concept art", "composition", "visual identity"],
             Self::VideoAudio => &["video", "audio", "remotion", "timeline", "clip", "voiceover", "subtitle", "sound", "music", "ffmpeg", "animation", "frame", "rendering", "mixing"],
@@ -70,11 +70,11 @@ impl Intent {
     }
     fn terms(self) -> &'static [&'static str] {
         match self {
-            Self::Create => &["create", "make", "design", "generate", "build from scratch", "new project", "draft"],
-            Self::Modify => &["modify", "change", "update", "edit", "add", "remove", "extend", "adjust", "replace"],
+            Self::Create => &["create", "make", "design", "generate", "build", "new project", "draft"],
+            Self::Modify => &["modify", "change", "update", "edit", "add", "remove", "extend", "adjust", "replace", "rewrite"],
             Self::Debug => &["debug", "fix", "error", "bug", "crash", "fails", "not working", "broken", "root cause"],
             Self::Explain => &["explain", "what is", "how does", "why does", "walk me through", "describe", "understand"],
-            Self::Optimize => &["optimize", "optimise", "faster", "performance", "reduce latency", "memory usage", "efficient"],
+            Self::Optimize => &["optimize", "optimise", "improve", "faster", "performance", "reduce latency", "memory usage", "efficient"],
             Self::Research => &["research", "find out", "compare", "investigate", "look up", "latest", "sources", "evidence"],
             Self::Review => &["review", "audit", "inspect", "assess", "critique", "check this"],
             Self::Refactor => &["refactor", "restructure", "clean up", "simplify", "reorganize", "reorganise"],
@@ -113,7 +113,7 @@ fn classify(prompt: &str, context: &str) -> Classification {
     }).filter(|(_, score)| *score > 0).collect::<Vec<_>>();
     scored.sort_by(|a, b| b.1.cmp(&a.1));
     let top = scored.first().map_or(0, |(_, score)| *score);
-    let confidence = if top >= 6 { Confidence::High } else if top >= 3 { Confidence::Medium } else { Confidence::Low };
+    let confidence = if top >= 6 { Confidence::High } else if top >= 2 { Confidence::Medium } else { Confidence::Low };
     if confidence == Confidence::Low { scored.clear(); scored.push((Domain::General, 0)); }
     else if confidence == Confidence::High { scored.truncate(1); }
     else {
