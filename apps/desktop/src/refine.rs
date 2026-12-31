@@ -514,7 +514,7 @@ fn project_context(directory: &str, session_title: &str, model: &str, agent: &st
     }
     let technologies = detect_project_types(directory);
     if !technologies.is_empty() {
-        parts.push(format!("Project technologies inferred from manifest filenames: {}", technologies.join(", ")));
+        parts.push(format!("Project technologies inferred from allowlisted manifest dependency names: {}", technologies.join(", ")));
     }
     let mut output = parts.join("\n");
     if output.len() > MAX_CONTEXT_BYTES {
@@ -534,6 +534,7 @@ fn detect_project_types(directory: &str) -> Vec<&'static str> {
     if !root.is_dir() {
         return Vec::new();
     }
+
     let checks = [
         ("Cargo.toml", "Rust"),
         ("package.json", "Node.js"),
@@ -545,7 +546,92 @@ fn detect_project_types(directory: &str) -> Vec<&'static str> {
         ("Gemfile", "Ruby"),
         ("composer.json", "PHP"),
     ];
-    checks.iter().filter_map(|(name, label)| root.join(name).is_file().then_some(*label)).collect()
+    let mut technologies: Vec<&'static str> = checks
+        .iter()
+        .filter_map(|(name, label)| root.join(name).is_file().then_some(*label))
+        .collect();
+
+    // Read only dependency names from allowlisted manifests. Do not forward scripts, package
+    // metadata, source text, environment files, or arbitrary project files to the provider.
+    if let Ok(package) = std::fs::read_to_string(root.join("package.json"))
+        && let Ok(value) = serde_json::from_str::<Value>(&package)
+    {
+        let dependency_sections = ["dependencies", "devDependencies", "peerDependencies"];
+        let has_package = |name: &str| {
+            dependency_sections.iter().any(|section| value[*section].get(name).is_some())
+        };
+        let frameworks = [
+            ("three", "Three.js"),
+            ("react", "React"),
+            ("next", "Next.js"),
+            ("vite", "Vite"),
+            ("remotion", "Remotion"),
+            ("svelte", "Svelte"),
+            ("vue", "Vue"),
+            ("@angular/core", "Angular"),
+            ("electron", "Electron"),
+            ("playwright", "Playwright"),
+            ("@playwright/test", "Playwright"),
+            ("puppeteer", "Puppeteer"),
+        ];
+        for (package, label) in frameworks {
+            if has_package(package) && !technologies.contains(&label) {
+                technologies.push(label);
+            }
+        }
+    }
+
+    if let Ok(cargo) = std::fs::read_to_string(root.join("Cargo.toml")) {
+        let frameworks = [
+            ("bevy", "Bevy"),
+            ("tauri", "Tauri"),
+            ("axum", "Axum"),
+            ("actix-web", "Actix Web"),
+            ("egui", "egui"),
+            ("leptos", "Leptos"),
+            ("dioxus", "Dioxus"),
+            ("wgpu", "wgpu"),
+            ("three-d", "three-d"),
+        ];
+        for (package, label) in frameworks {
+            let prefix = format!("{package} ");
+            let assignment = format!("{package}=");
+            let declared = cargo.lines().any(|line| {
+                let line = line.trim_start();
+                line.starts_with(&prefix) || line.starts_with(&assignment)
+            });
+            if declared && !technologies.contains(&label) {
+                technologies.push(label);
+            }
+        }
+    }
+
+    for manifest in ["pyproject.toml", "requirements.txt"] {
+        if let Ok(dependencies) = std::fs::read_to_string(root.join(manifest)) {
+            let lower = dependencies.to_ascii_lowercase();
+            let frameworks = [
+                ("fastapi", "FastAPI"),
+                ("django", "Django"),
+                ("flask", "Flask"),
+                ("torch", "PyTorch"),
+                ("transformers", "Transformers"),
+            ];
+            for (package, label) in frameworks {
+                let declared = lower.lines().any(|line| {
+                    let line = line.trim_start();
+                    line.starts_with(package)
+                        && line.as_bytes().get(package.len()).is_none_or(|byte| {
+                            matches!(*byte, b' ' | b'=' | b'<' | b'>' | b'[' | b'~')
+                        })
+                });
+                if declared && !technologies.contains(&label) {
+                    technologies.push(label);
+                }
+            }
+        }
+    }
+
+    technologies
 }
 
 
