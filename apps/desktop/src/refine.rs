@@ -238,9 +238,15 @@ impl Default for RefineUiState {
 
 static REFINE: Slot<RefineUiState> = Slot::new();
 
-/// The scope key is shared with the composer's own secret/attachment state.
+/// Stable snapshot identity for each composer tab. Drafts in the same folder must not share
+/// their original prompt, so drafts are keyed by their tab IDs rather than by directory.
 fn scope_key(s: &App) -> String {
-    crate::session::composer::secrets::scope_key(s)
+    match &*s.route {
+        Route::Session { id, .. } => format!("session:{id}"),
+        Route::Draft(id) => format!("draft:{id}"),
+        Route::Home => format!("home:{}", s.composer_directory()),
+        Route::Automations => format!("automations:{}", s.composer_directory()),
+    }
 }
 
 fn ensure_loaded(s: &mut App) {
@@ -862,8 +868,9 @@ impl IfEmpty for String {
     }
 }
 
-pub(crate) fn toolbar(s: &App, p: &Pal, scope: &str) -> Vec<El> {
-    let active = s.composer_ext.refine.get(scope).is_some_and(|draft| draft.refined == s.composer.text);
+pub(crate) fn toolbar(s: &App, p: &Pal, _scope: &str) -> Vec<El> {
+    let scope = scope_key(s);
+    let active = s.composer_ext.refine.get(&scope).is_some_and(|draft| draft.refined == s.composer.text);
     let busy = s.kernel.slots.get(&REFINE).busy;
     let k = kit(p);
     let label = if active { "Undo" } else { "Refine" };
