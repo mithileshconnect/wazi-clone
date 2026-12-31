@@ -418,7 +418,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
     let scope_for_reply = scope.clone();
     let directory = s.composer_directory();
     let session_title = match &*s.route {
-        Route::Session { id, .. } => s.session(id).map(|session| session.title.as_str().to_owned()).unwrap_or_default(),
+        Route::Session { id, .. } => s.session(id).map(|session| session.title.to_string()).unwrap_or_default(),
         _ => String::new(),
     };
     let selection = s.selection();
@@ -552,7 +552,7 @@ fn detect_project_types(directory: &str) -> Vec<&'static str> {
 fn context_preview(s: &App) -> String {
     let directory = s.composer_directory();
     let session_title = match &*s.route {
-        Route::Session { id, .. } => s.session(id).map(|session| session.title.as_str().to_owned()).unwrap_or_default(),
+        Route::Session { id, .. } => s.session(id).map(|session| session.title.to_string()).unwrap_or_default(),
         _ => String::new(),
     };
     let selection = s.selection();
@@ -593,10 +593,6 @@ fn field(p: &Pal, key: &'static str, label: &'static str, edit: &TextEdit, get_e
     input.build(&k).key(key).w_full().shrink().min_w(0.0)
 }
 
-fn input_changed(s: &mut App, tx: &mut Tx) {
-    s.kernel.slots.get_mut(&REFINE).message = None;
-    tx.instant();
-}
 
 fn test_and_save(s: &mut App, _tx: &mut Tx) {
     ensure_loaded(s);
