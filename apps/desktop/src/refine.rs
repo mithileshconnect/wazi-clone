@@ -303,10 +303,40 @@ fn validate_endpoint(raw: &str) -> Result<String, String> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("Do not put credentials in the URL. Use the API key field instead.".to_owned());
     }
-    if !parsed.path().trim_end_matches('/').ends_with("/chat/completions") {
-        let path = format!("{}/chat/completions", parsed.path().trim_end_matches('/'));
+
+    // Keep the user's configured base URL intact. Request-specific routes are derived
+    // immediately before sending; this lets providers use either /v1 or the full endpoint.
+    let path = parsed.path().trim_end_matches('/');
+    parsed.set_path(path);
+    Ok(parsed.to_string())
+}
+
+fn chat_completions_url(endpoint: &str) -> Result<String, String> {
+    let mut parsed = url::Url::parse(&validate_endpoint(endpoint)?)
+        .map_err(|_| "Enter a valid provider URL.".to_owned())?;
+    let path = parsed.path().trim_end_matches('/');
+    if !path.ends_with("/chat/completions") {
+        let path = if path.is_empty() {
+            "/chat/completions".to_owned()
+        } else {
+            format!("{path}/chat/completions")
+        };
         parsed.set_path(&path);
     }
+    Ok(parsed.to_string())
+}
+
+fn provider_models_url(endpoint: &str) -> Result<String, String> {
+    let mut parsed = url::Url::parse(&validate_endpoint(endpoint)?)
+        .map_err(|_| "Enter a valid provider URL.".to_owned())?;
+    let path = parsed.path().trim_end_matches('/');
+    let base = path.strip_suffix("/chat/completions").unwrap_or(path);
+    let models_path = if base.is_empty() {
+        "/models".to_owned()
+    } else {
+        format!("{base}/models")
+    };
+    parsed.set_path(&models_path);
     Ok(parsed.to_string())
 }
 
@@ -927,9 +957,7 @@ fn fetch_models(s: &mut App, primary: bool, _tx: &mut Tx) {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn fetch_provider_models(endpoint: &str, api_key: &str) -> Result<Vec<String>, String> {
-    let endpoint = validate_endpoint(endpoint)?;
-    let base = endpoint.trim_end_matches("/chat/completions").trim_end_matches('/');
-    let models_url = format!("{base}/models");
+    let models_url = provider_models_url(endpoint)?;
     let agent = net_trust::build_agent(
         net_trust::agent_config()
             .timeout_global(Some(Duration::from_secs(25)))
@@ -1118,6 +1146,7 @@ fn call_completion(endpoint: &str, model: &str, api_key: &str, prompt: &str, max
             .max_redirects(2)
             .build(),
     );
+    let request_url = chat_completions_url(endpoint)?;
     let body = json!({
         "model": model,
         "messages": [
@@ -1128,7 +1157,7 @@ fn call_completion(endpoint: &str, model: &str, api_key: &str, prompt: &str, max
         "max_tokens": max_tokens
     });
     let mut response = agent
-        .post(endpoint)
+        .post(&request_url)
         .header("Authorization", format!("Bearer {api_key}"))
         .header("Content-Type", "application/json")
         .header("Accept", "application/json")
@@ -1207,10 +1236,10 @@ fn settings_card(s: &App, p: &Pal, layer: &mut Vec<El>) -> El {
     // Keep the action row outside the scrolling content so errors and long context previews
     // cannot push Test & Save / Forget / Done beyond the bottom of the dialog.
     let mut body = col().w_full().gap(10.0)
-        .child(text("Refine prompts with an OpenAI-compatible Chat Completions API. Provider requests are made directly from Wazi.").font(widgets::BODY).color(p.muted).wrap())
+        .child(text("Refine prompts with an OpenAI-compatible Chat Completions API. Enter a provider base URL (for example, https://api.groq.com/openai/v1) or a full /chat/completions URL; Wazi builds the request routes automatically.").font(widgets::BODY).color(p.muted).wrap())
         .child(text("Tip: Groq is the preferred option for GPT-OSS 120B (model ID: openai/gpt-oss-120b). NVIDIA NIM also lists this model, but its free prototype endpoint is deprecated; use a current partner or self-hosted endpoint instead.").font(widgets::BODY).color(p.accent).wrap())
         .child(text("Primary provider").font(widgets::BODY_MED).color(p.text))
-        .child(field(p, "refine-primary-endpoint", "API endpoint", &state.primary_endpoint, primary_endpoint_edit, "https://api.example.com/v1/chat/completions", false, busy))
+        .child(field(p, "refine-primary-endpoint", "API endpoint", &state.primary_endpoint, primary_endpoint_edit, "https://api.groq.com/openai/v1", false, busy))
         .child(if state.primary_models.is_empty() {
             field(p, "refine-primary-model", "Model ID (manual fallback)", &state.primary_model, primary_model_edit, "provider/model-name", false, busy)
         } else {
@@ -1223,7 +1252,7 @@ fn settings_card(s: &App, p: &Pal, layer: &mut Vec<El>) -> El {
         .child(field(p, "refine-primary-key", "API key", &state.primary_key, primary_key_edit, if state.primary_has_key { "Saved key — leave blank to keep it" } else { "Paste API key" }, true, busy))
         .child(text("Add \`for refining:\` and your custom instruction at the end of your prompt to refine it according to your preferences. This instruction guides refinement only and is removed from the final prompt.").font(widgets::BODY).color(p.muted).wrap())
         .child(text("Optional secondary provider").font(widgets::BODY_MED).color(p.text))
-        .child(field(p, "refine-secondary-endpoint", "Fallback / race endpoint", &state.secondary_endpoint, secondary_endpoint_edit, "https://other-provider.example/v1/chat/completions", false, busy))
+        .child(field(p, "refine-secondary-endpoint", "Fallback / race endpoint", &state.secondary_endpoint, secondary_endpoint_edit, "https://provider.example.com/v1", false, busy))
         .child(if state.secondary_models.is_empty() {
             field(p, "refine-secondary-model", "Model ID (manual fallback)", &state.secondary_model, secondary_model_edit, "provider/model-name", false, busy)
         } else {
@@ -1354,6 +1383,31 @@ mod tests {
         assert_eq!(Strategy::Primary.next(), Strategy::Fallback);
         assert_eq!(Strategy::Fallback.next(), Strategy::Race);
         assert_eq!(Strategy::Race.next(), Strategy::Primary);
+    }
+
+    #[test]
+    fn base_provider_url_builds_expected_groq_routes() {
+        let base = "https://api.groq.com/openai/v1";
+        assert_eq!(validate_endpoint(base).unwrap(), base);
+        assert_eq!(
+            chat_completions_url(base).unwrap(),
+            "https://api.groq.com/openai/v1/chat/completions"
+        );
+        assert_eq!(
+            provider_models_url(base).unwrap(),
+            "https://api.groq.com/openai/v1/models"
+        );
+    }
+
+    #[test]
+    fn full_chat_completions_url_is_not_duplicated() {
+        let full = "https://api.groq.com/openai/v1/chat/completions";
+        assert_eq!(validate_endpoint(full).unwrap(), full);
+        assert_eq!(chat_completions_url(full).unwrap(), full);
+        assert_eq!(
+            provider_models_url(full).unwrap(),
+            "https://api.groq.com/openai/v1/models"
+        );
     }
 
     #[test]
