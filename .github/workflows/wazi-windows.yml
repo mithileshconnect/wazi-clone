@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - feature/refine-multi-provider-settings
     paths:
       - 'apps/**'
       - 'crates/**'
