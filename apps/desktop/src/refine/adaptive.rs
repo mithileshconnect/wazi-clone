@@ -207,35 +207,59 @@ fn truncate_utf8(value: &str, max: usize) -> &str {
 
 /// Extract a clearly marked trailing "for refining" clause without consuming ordinary task text.
 pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, String) {
-    let lower = original.to_ascii_lowercase();
+    let mut words: Vec<(String, usize, usize)> = Vec::new();
+    let mut start = None;
+    for (index, ch) in original.char_indices() {
+        if ch.is_alphanumeric() {
+            start.get_or_insert(index);
+        } else if let Some(word_start) = start.take() {
+            words.push((original[word_start..index].to_ascii_lowercase(), word_start, index));
+        }
+    }
+    if let Some(word_start) = start {
+        words.push((original[word_start..].to_ascii_lowercase(), word_start, original.len()));
+    }
+
     let mut candidate = None;
-    for (index, _) in lower.match_indices("for refining") {
-        let before = &original[..index];
-        let after_index = index + "for refining".len();
-        let after = &original[after_index..];
-        if after.trim().is_empty() { continue; }
-        let boundary = before.is_empty() || before.chars().last().is_some_and(|ch| {
-            ch.is_whitespace() || matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n' | '—' | '-')
-        });
+    for pair in words.windows(2) {
+        if pair[0].0 != "for" || pair[1].0 != "refining" {
+            continue;
+        }
+        // Only punctuation/whitespace may separate the two marker words.
+        if original[pair[0].2..pair[1].1].chars().any(char::is_alphanumeric) {
+            continue;
+        }
+        let before = &original[..pair[0].1];
+        let after = &original[pair[1].2..];
+        if after.trim().is_empty() {
+            continue;
+        }
         let mut instruction = after.trim_start();
         instruction = instruction.trim_start_matches(|ch: char| ch.is_ascii_punctuation() || ch.is_whitespace());
-        if instruction.is_empty() { continue; }
+        if instruction.is_empty() {
+            continue;
+        }
         let first = instruction.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
         let imperative = [
             "make", "turn", "format", "write", "keep", "use", "organize", "organise", "structure",
             "list", "explain", "prioritize", "prioritise", "focus", "avoid", "ensure", "add",
             "remove", "preserve", "include", "exclude", "be", "don't", "do", "return",
         ].contains(&first.as_str());
-        let prefix_word = before.split_whitespace().last().unwrap_or("").trim_matches(|ch: char| !ch.is_alphanumeric()).to_ascii_lowercase();
-        let task_phrase = ["feature", "function", "system", "tool", "workflow", "process", "logic", "task", "request", "support", "capability", "method"]
-            .contains(&prefix_word.as_str());
-        if (boundary || imperative) && imperative && !task_phrase {
-            candidate = Some((index, after_index, instruction.to_owned()));
+        let prefix_word = before.split_whitespace().last().unwrap_or("")
+            .trim_matches(|ch: char| !ch.is_alphanumeric()).to_ascii_lowercase();
+        let task_phrase = [
+            "feature", "function", "system", "tool", "workflow", "process", "logic", "task",
+            "request", "support", "capability", "method",
+        ].contains(&prefix_word.as_str());
+        if imperative && !task_phrase {
+            candidate = Some((pair[0].1, instruction.to_owned()));
         }
     }
-    if let Some((start, _end, instruction)) = candidate {
-        let prompt = original[..start].trim_end().to_owned();
-        if !prompt.is_empty() { return (prompt, instruction); }
+    if let Some((marker_start, instruction)) = candidate {
+        let prompt = original[..marker_start].trim_end().to_owned();
+        if !prompt.is_empty() {
+            return (prompt, instruction);
+        }
     }
     (original.to_owned(), String::new())
 }
@@ -422,6 +446,15 @@ mod custom_instruction_tests {
         let (clean, instruction) = extract_custom_refining_instruction(prompt);
         assert_eq!(clean, prompt);
         assert!(instruction.is_empty());
+    }
+
+    #[test]
+    fn ignores_punctuation_between_marker_words() {
+        let (prompt, instruction) = extract_custom_refining_instruction(
+            "Fix the bugs. FOR, REFINING — format as a numbered list",
+        );
+        assert_eq!(prompt, "Fix the bugs.");
+        assert_eq!(instruction, "format as a numbered list");
     }
 }
 
