@@ -24,6 +24,8 @@ use serde_json::{Value, json};
 use crate::{App, Route, pickers::PickerHost as _};
 use session_view::composer::ComposerHost as _;
 
+mod adaptive;
+
 use std::collections::BTreeMap;
 
 /// Original and refined text for one composer scope.
@@ -424,6 +426,8 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
     let selected_model = format!("{}/{}", selection.model.provider, selection.model.id);
     let selected_agent = selection.agent.clone();
     let guidance = crate::wazi::badge(s);
+    let recent_context = recent_conversation_context(s);
+    let active_skill_context = crate::wazi::refine_context(s);
     let config = RefineConfig {
         primary_endpoint: validate_endpoint(&config.primary_endpoint).unwrap_or(config.primary_endpoint),
         secondary_endpoint: if config.secondary_endpoint.trim().is_empty() { String::new() } else {
@@ -440,11 +444,20 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
         #[cfg(not(target_arch = "wasm32"))]
         let result = (|| {
             let context = if config.include_context {
-                project_context(&directory, &session_title, &selected_model, &selected_agent, &guidance)
+                let mut context = project_context(&directory, &session_title, &selected_model, &selected_agent, &guidance);
+                if !recent_context.trim().is_empty() {
+                    context.push_str("\nRecent conversation (bounded excerpts):\n");
+                    context.push_str(&recent_context);
+                }
+                if let Some(skill) = active_skill_context.as_deref().filter(|value| !value.trim().is_empty()) {
+                    context.push_str("\nActive skill guidance (selected for this request):\n");
+                    context.push_str(skill);
+                }
+                context
             } else {
                 String::new()
             };
-            let prompt = build_request(&original, &context);
+            let prompt = adaptive::build_adaptive_request(&original, &context);
             let primary_key = secrets::get_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY)
                 .ok_or_else(|| "The primary API key is missing from the OS credential store. Open /refine settings and save it again.".to_owned())?;
             let secondary_key = if config.strategy == Strategy::Primary {
@@ -463,7 +476,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
                         crate::status_toast::say(s, "Refine", "The draft changed while the request was running. The result was discarded.");
                         return;
                     }
-                    let refined = refined.trim().to_owned();
+                    let refined = adaptive::protect_result(&original, refined.trim());
                     if refined.is_empty() || refined.len() > MAX_PROMPT_BYTES {
                         crate::status_toast::fail(s, "Refine", "The provider returned an empty or oversized prompt.");
                         return;
@@ -512,6 +525,9 @@ fn project_context(directory: &str, session_title: &str, model: &str, agent: &st
     }
     if !guidance.trim().is_empty() && guidance != "Task guides" {
         parts.push(format!("Active Wazi guidance: {guidance}"));
+    }
+    if let Some(architecture) = detect_project_architecture(directory) {
+        parts.push(format!("Project architecture inferred from directory metadata: {architecture}"));
     }
     let technologies = detect_project_types(directory);
     if !technologies.is_empty() {
@@ -648,6 +664,62 @@ fn detect_project_types(directory: &str) -> Vec<&'static str> {
     technologies
 }
 
+
+fn recent_conversation_context(s: &App) -> String {
+    let Route::Session { id, .. } = &*s.route else { return String::new() };
+    let Some(transcript) = s.transcripts.get(id) else { return String::new() };
+    let mut excerpts = Vec::new();
+    for message in transcript.messages.iter().rev() {
+        let excerpt = match message {
+            opencode_kit::model::Message::User { text, .. } => {
+                Some(("User", text.with_str(|value| value.trim().to_owned())))
+            }
+            opencode_kit::model::Message::Assistant(assistant) => assistant.parts.iter().rev().find_map(|part| {
+                if let opencode_kit::model::Part::Text { text } = part {
+                    let value = text.with_str(|value| value.trim().to_owned());
+                    (!value.is_empty()).then_some(("Assistant", value))
+                } else {
+                    None
+                }
+            }),
+            _ => None,
+        };
+        if let Some((role, text)) = excerpt.filter(|(_, text)| !text.is_empty()) {
+            excerpts.push((role, text));
+            if excerpts.len() == 6 { break; }
+        }
+    }
+    excerpts.reverse();
+    let mut output = String::new();
+    for (role, text) in excerpts {
+        if output.len() >= 2_400 { break; }
+        let remaining = 2_400usize.saturating_sub(output.len());
+        let limit = remaining.saturating_sub(role.len() + 4);
+        if limit == 0 { break; }
+        let mut end = text.len().min(limit.min(700));
+        while !text.is_char_boundary(end) { end -= 1; }
+        if end == 0 { continue; }
+        output.push_str(role);
+        output.push_str(": ");
+        output.push_str(&text[..end]);
+        output.push('\n');
+    }
+    output
+}
+
+fn detect_project_architecture(directory: &str) -> Option<&'static str> {
+    let root = std::path::Path::new(directory);
+    let has = |name: &str| root.join(name).is_dir();
+    if root.join("Cargo.toml").is_file() && has("apps") && has("crates") {
+        Some("Rust workspace organized into apps/ and crates/")
+    } else if root.join("package.json").is_file() && has("apps") && has("packages") {
+        Some("JavaScript/TypeScript monorepo organized into apps/ and packages/")
+    } else if has("src") {
+        Some("conventional src/ application layout")
+    } else {
+        None
+    }
+}
 
 fn context_preview(s: &App) -> String {
     let directory = s.composer_directory();
