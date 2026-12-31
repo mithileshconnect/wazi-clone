@@ -479,8 +479,8 @@ mod custom_instruction_tests {
 
     #[test]
     fn rejects_a_generic_summary_that_drops_feedback_and_comparisons() {
-        let original = "The non-engine hair is better but still not good. I need messy fringe on top and layered back and sides. The current version is clumped together unlike my reference, which has distinct layers instead of spikes.";
-        let generic = "Search the web for five hair assets with messy fringe and layered sides.";
+        let original = "The non-engine hairstyle looked better than the engine-generated one. The current version combines strands into spikes, while my reference has distinct individual layers, a messy fringe across the forehead, and separate layers on the back and sides. Search online for similar hair or character assets and present five examples with links and short explanations so I can choose the closest reference.";
+        let generic = "Search the web for five suitable hair assets with a messy fringe and layered sides, each with a direct link and a brief explanation.";
         assert_eq!(protect_result(original, generic), original);
     }
 
