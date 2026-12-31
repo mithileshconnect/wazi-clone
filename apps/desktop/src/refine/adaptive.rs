@@ -78,7 +78,7 @@ impl Intent {
             Self::Research => &["research", "find out", "compare", "investigate", "look up", "latest", "sources", "evidence"],
             Self::Review => &["review", "audit", "inspect", "assess", "critique", "check this"],
             Self::Refactor => &["refactor", "restructure", "clean up", "simplify", "reorganize", "reorganise"],
-            Self::Configure => &["configure", "setup", "set up", "install", "connect", "enable", "disable", "settings"],
+            Self::Configure => &["configure", "set up", "install", "connect", "enable", "disable", "settings"],
             Self::Implement => &["implement", "integrate", "wire up", "add support", "make it work", "code this"],
         }
     }
