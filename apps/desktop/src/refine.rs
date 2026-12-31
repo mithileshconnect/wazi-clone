@@ -1208,7 +1208,7 @@ fn settings_card(s: &App, p: &Pal, layer: &mut Vec<El>) -> El {
     // cannot push Test & Save / Forget / Done beyond the bottom of the dialog.
     let mut body = col().w_full().gap(10.0)
         .child(text("Refine prompts with an OpenAI-compatible Chat Completions API. Provider requests are made directly from Wazi.").font(widgets::BODY).color(p.muted).wrap())
-        .child(text("Tip: Groq is the preferred free-provider option; NVIDIA NIM is another option. Try the GPT-OSS 120B model where available. Check each provider's current free-tier limits.").font(widgets::BODY).color(p.accent).wrap())
+        .child(text("Tip: Groq is the preferred option for GPT-OSS 120B (model ID: openai/gpt-oss-120b). NVIDIA NIM also lists this model, but its free prototype endpoint is deprecated; use a current partner or self-hosted endpoint instead.").font(widgets::BODY).color(p.accent).wrap())
         .child(text("Primary provider").font(widgets::BODY_MED).color(p.text))
         .child(field(p, "refine-primary-endpoint", "API endpoint", &state.primary_endpoint, primary_endpoint_edit, "https://api.example.com/v1/chat/completions", false, busy))
         .child(if state.primary_models.is_empty() {
@@ -1221,6 +1221,7 @@ fn settings_card(s: &App, p: &Pal, layer: &mut Vec<El>) -> El {
             .on_press(|s: &mut App, tx: &mut Tx| fetch_models(s, true, tx))
             .build(&k).key("refine-primary-fetch-models"))
         .child(field(p, "refine-primary-key", "API key", &state.primary_key, primary_key_edit, if state.primary_has_key { "Saved key — leave blank to keep it" } else { "Paste API key" }, true, busy))
+        .child(text("Add \`for refining:\` and your custom instruction at the end of your prompt to refine it according to your preferences. This instruction guides refinement only and is removed from the final prompt.").font(widgets::BODY).color(p.muted).wrap())
         .child(text("Optional secondary provider").font(widgets::BODY_MED).color(p.text))
         .child(field(p, "refine-secondary-endpoint", "Fallback / race endpoint", &state.secondary_endpoint, secondary_endpoint_edit, "https://other-provider.example/v1/chat/completions", false, busy))
         .child(if state.secondary_models.is_empty() {
