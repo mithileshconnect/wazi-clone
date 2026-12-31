@@ -529,6 +529,19 @@ fn project_context(directory: &str, session_title: &str, model: &str, agent: &st
 
 /// Checks only a fixed allowlist of manifest filenames. It never reads file contents, .env files,
 /// source files, credentials, or the repository transcript.
+const MAX_CONTEXT_MANIFEST_BYTES: u64 = 256 * 1024;
+
+/// Reads only a small, regular allowlisted manifest. Reject symlinks and oversized files so
+/// context preview/request assembly cannot follow a manifest link into unrelated local files.
+fn read_context_manifest(root: &std::path::Path, name: &str) -> Option<String> {
+    let path = root.join(name);
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
+    if !metadata.file_type().is_file() || metadata.len() > MAX_CONTEXT_MANIFEST_BYTES {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
 fn detect_project_types(directory: &str) -> Vec<&'static str> {
     let root = std::path::Path::new(directory);
     if !root.is_dir() {
@@ -553,7 +566,7 @@ fn detect_project_types(directory: &str) -> Vec<&'static str> {
 
     // Read only dependency names from allowlisted manifests. Do not forward scripts, package
     // metadata, source text, environment files, or arbitrary project files to the provider.
-    if let Ok(package) = std::fs::read_to_string(root.join("package.json"))
+    if let Some(package) = read_context_manifest(root, "package.json")
         && let Ok(value) = serde_json::from_str::<Value>(&package)
     {
         let dependency_sections = ["dependencies", "devDependencies", "peerDependencies"];
@@ -581,7 +594,7 @@ fn detect_project_types(directory: &str) -> Vec<&'static str> {
         }
     }
 
-    if let Ok(cargo) = std::fs::read_to_string(root.join("Cargo.toml")) {
+    if let Some(cargo) = read_context_manifest(root, "Cargo.toml") {
         let frameworks = [
             ("bevy", "Bevy"),
             ("tauri", "Tauri"),
@@ -607,7 +620,7 @@ fn detect_project_types(directory: &str) -> Vec<&'static str> {
     }
 
     for manifest in ["pyproject.toml", "requirements.txt"] {
-        if let Ok(dependencies) = std::fs::read_to_string(root.join(manifest)) {
+        if let Some(dependencies) = read_context_manifest(root, manifest) {
             let lower = dependencies.to_ascii_lowercase();
             let frameworks = [
                 ("fastapi", "FastAPI"),
