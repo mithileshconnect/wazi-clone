@@ -51,6 +51,13 @@ jobs:
           rustup target add x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'Windows MSVC target installation failed.' }
 
+      - name: Run repository guardrails
+        if: github.ref == 'refs/heads/feature/refine-multi-provider-settings'
+        shell: pwsh
+        run: |
+          ./scripts/guardrails.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Repository guardrails failed.' }
+
       - name: Build Wazi Code
         shell: pwsh
         run: |
