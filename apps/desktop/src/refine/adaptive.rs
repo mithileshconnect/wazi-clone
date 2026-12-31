@@ -102,6 +102,8 @@ fn classify(prompt: &str, context: &str) -> Classification {
     let prompt = prompt.to_ascii_lowercase();
     let context = context.to_ascii_lowercase();
     let recent = recent_context_section(&context);
+    let project_context = context.split_once("recent conversation (bounded excerpts):")
+        .map(|(project, _)| project).unwrap_or(&context);
     let followup = is_contextual_followup(&prompt);
     let mut scored = [
         Domain::ThreeD, Domain::Software, Domain::UiUx, Domain::Debugging, Domain::Game, Domain::AiMl,
@@ -111,10 +113,16 @@ fn classify(prompt: &str, context: &str) -> Classification {
         let mut score = count_matches(&prompt, domain.terms());
         // Project metadata only reinforces an explicit prompt signal. A short contextual
         // follow-up may inherit domain signals from recent conversation, never from project type.
-        if score > 0 && context_mentions_domain(&context, domain) {
+        if score > 0 && context_mentions_domain(project_context, domain) {
             score = score.saturating_add(1);
-        } else if score == 0 && followup {
-            score = count_matches(recent, domain.terms()).min(3);
+        }
+        if followup {
+            let recent_score = count_matches(recent, domain.terms()).min(3);
+            if score == 0 {
+                score = recent_score;
+            } else if recent_score > 0 {
+                score = score.saturating_add(recent_score.min(2));
+            }
         }
         (domain, score)
     }).filter(|(_, score)| *score > 0).collect::<Vec<_>>();
