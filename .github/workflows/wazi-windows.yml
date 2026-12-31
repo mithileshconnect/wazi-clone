@@ -1,4 +1,5 @@
 name: Wazi Code Windows
+# Builds the customized fork into the same extract-and-install style as the upstream Windows release.
 
 on:
   workflow_dispatch:
