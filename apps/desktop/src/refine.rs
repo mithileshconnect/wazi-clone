@@ -165,10 +165,6 @@ impl Default for RefineConfig {
             include_context: true,
             primary_has_key: false,
             secondary_has_key: false,
-            primary_models: Vec::new(),
-            secondary_models: Vec::new(),
-            primary_models_open: false,
-            secondary_models_open: false,
         }
     }
 }
@@ -238,6 +234,10 @@ impl Default for RefineUiState {
             include_context: defaults.include_context,
             primary_has_key: false,
             secondary_has_key: false,
+            primary_models: Vec::new(),
+            secondary_models: Vec::new(),
+            primary_models_open: false,
+            secondary_models_open: false,
         }
     }
 }
@@ -306,8 +306,8 @@ fn validate_endpoint(raw: &str) -> Result<String, String> {
 
     // Keep the user's configured base URL intact. Request-specific routes are derived
     // immediately before sending; this lets providers use either /v1 or the full endpoint.
-    let path = parsed.path().trim_end_matches('/');
-    parsed.set_path(path);
+    let path = parsed.path().trim_end_matches('/').to_owned();
+    parsed.set_path(&path);
     Ok(parsed.to_string())
 }
 
@@ -1250,7 +1250,7 @@ fn settings_card(s: &App, p: &Pal, layer: &mut Vec<El>) -> El {
             .on_press(|s: &mut App, tx: &mut Tx| fetch_models(s, true, tx))
             .build(&k).key("refine-primary-fetch-models"))
         .child(field(p, "refine-primary-key", "API key", &state.primary_key, primary_key_edit, if state.primary_has_key { "Saved key — leave blank to keep it" } else { "Paste API key" }, true, busy))
-        .child(text("Add \`for refining:\` and your custom instruction at the end of your prompt to refine it according to your preferences. This instruction guides refinement only and is removed from the final prompt.").font(widgets::BODY).color(p.muted).wrap())
+        .child(text("Add `for refining:` and your custom instruction at the end of your prompt to refine it according to your preferences. This instruction guides refinement only and is removed from the final prompt.").font(widgets::BODY).color(p.muted).wrap())
         .child(text("Optional secondary provider").font(widgets::BODY_MED).color(p.text))
         .child(field(p, "refine-secondary-endpoint", "Fallback / race endpoint", &state.secondary_endpoint, secondary_endpoint_edit, "https://provider.example.com/v1", false, busy))
         .child(if state.secondary_models.is_empty() {
