@@ -311,6 +311,7 @@ fn items_inner(
     out.extend(agent.map(hidden));
     if meta.presets {
         out.push(hidden(session_view::pickers::presets::view::trigger(s, p, fold.chevrons).shrink().min_w(0.0)));
+        out.extend(crate::refine::toolbar(s, p, scope));
     } else {
         out.push(hidden(
             session_view::pickers::view::model_trigger(

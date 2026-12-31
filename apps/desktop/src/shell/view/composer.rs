@@ -391,7 +391,9 @@ impl ComposerHost for App {
     }
     fn composer_toolbar_items(&self, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
         if scope.is_empty() && self.composer_docked_actions() {
-            return session_view::pickers::view::triggers(self, p);
+            let mut items = session_view::pickers::view::triggers(self, p);
+            items.extend(crate::refine::toolbar(self, p, scope));
+            return items;
         }
         toolbar::items(self, p, scope, queues)
     }
