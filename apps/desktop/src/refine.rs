@@ -511,7 +511,13 @@ fn project_context(directory: &str, session_title: &str, model: &str, agent: &st
         parts.push(format!("Project technologies inferred from manifest filenames: {}", technologies.join(", ")));
     }
     let mut output = parts.join("\n");
-    output.truncate(MAX_CONTEXT_BYTES);
+    if output.len() > MAX_CONTEXT_BYTES {
+        let mut end = MAX_CONTEXT_BYTES;
+        while !output.is_char_boundary(end) {
+            end -= 1;
+        }
+        output.truncate(end);
+    }
     output
 }
 
@@ -761,18 +767,24 @@ fn run_strategy(
             let primary_endpoint = primary.endpoint.clone();
             let primary_model = primary.model.clone();
             let primary_secret = primary.key;
-            std::thread::spawn(move || {
-                let result = call_completion(&primary_endpoint, &primary_model, primary_secret.as_str(), &primary_prompt, 4096);
-                let _ = primary_sender.send(result);
-            }).map_err(|err| format!("Could not start primary request: {err}"))?;
+            std::thread::Builder::new()
+                .name("wazi-refine-primary".to_owned())
+                .spawn(move || {
+                    let result = call_completion(&primary_endpoint, &primary_model, primary_secret.as_str(), &primary_prompt, 4096);
+                    let _ = primary_sender.send(result);
+                })
+                .map_err(|err| format!("Could not start primary request: {err}"))?;
             let secondary_sender = sender.clone();
             let secondary_prompt = prompt;
             let secondary_endpoint = config.secondary_endpoint.clone();
             let secondary_model = config.secondary_model.clone();
-            std::thread::spawn(move || {
-                let result = call_completion(&secondary_endpoint, &secondary_model, secondary_key.as_str(), &secondary_prompt, 4096);
-                let _ = secondary_sender.send(result);
-            }).map_err(|err| format!("Could not start secondary request: {err}"))?;
+            std::thread::Builder::new()
+                .name("wazi-refine-secondary".to_owned())
+                .spawn(move || {
+                    let result = call_completion(&secondary_endpoint, &secondary_model, secondary_key.as_str(), &secondary_prompt, 4096);
+                    let _ = secondary_sender.send(result);
+                })
+                .map_err(|err| format!("Could not start secondary request: {err}"))?;
             drop(sender);
             let mut errors = Vec::new();
             for _ in 0..2 {
