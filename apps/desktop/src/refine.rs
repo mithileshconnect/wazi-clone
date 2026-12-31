@@ -17,7 +17,7 @@ use opencode_ui::{
     scroller::scroller,
     widgets::{self, DialogKind, Fit},
 };
-use rune::{El, Key, TextEdit, TextStyle, Tx, row, spacer, text};
+use rune::{El, Key, TextEdit, TextStyle, Tx, col, row, spacer, text};
 use rune_kit::{ButtonVariant, TextInput};
 use serde_json::{Value, json};
 
