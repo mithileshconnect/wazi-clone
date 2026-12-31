@@ -335,7 +335,7 @@ pub(super) fn protect_result(original: &str, refined: &str) -> String {
     if has_negation(original) && !has_negation(refined) { return original.to_owned(); }
     // A refinement must not collapse detailed user feedback into a generic summary.
     // If too much of the meaningful vocabulary disappears, prefer the exact user draft.
-    if content_word_coverage(original, refined) < 0.70 { return original.to_owned(); }
+    if content_word_coverage(original, refined) < 0.58 { return original.to_owned(); }
     refined.to_owned()
 }
 
@@ -359,7 +359,9 @@ fn content_word_coverage(original: &str, refined: &str) -> f32 {
             .collect()
     };
     let source = words(original);
-    if source.is_empty() { return 1.0; }
+    // Sparse prompts often need wording changes to become clearer; a vocabulary-retention
+    // threshold is meaningful only for longer prompts containing multiple distinct details.
+    if source.len() < 12 { return 1.0; }
     let output = words(refined);
     source.intersection(&output).count() as f32 / source.len() as f32
 }
@@ -482,6 +484,13 @@ mod custom_instruction_tests {
         let original = "The non-engine hairstyle looked better than the engine-generated one. The current version combines strands into spikes, while my reference has distinct individual layers, a messy fringe across the forehead, and separate layers on the back and sides. Search online for similar hair or character assets and present five examples with links and short explanations so I can choose the closest reference.";
         let generic = "Search the web for five suitable hair assets with a messy fringe and layered sides, each with a direct link and a brief explanation.";
         assert_eq!(protect_result(original, generic), original);
+    }
+
+    #[test]
+    fn short_prompts_can_still_be_refined() {
+        let original = "Make this clearer";
+        let refined = "Rewrite this request so its intended outcome is clear and easy to follow.";
+        assert_eq!(protect_result(original, refined), refined);
     }
 
     #[test]
