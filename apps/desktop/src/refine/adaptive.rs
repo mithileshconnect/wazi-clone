@@ -274,7 +274,7 @@ fn protected_fragments(text: &str) -> Vec<String> {
     out
 }
 
-fn recent_conversation_context(s: &App) -> String {
+pub(super) fn recent_conversation_context(s: &App) -> String {
     let Route::Session { id, .. } = &*s.route else { return String::new() };
     let Some(transcript) = s.transcripts.get(id) else { return String::new() };
     let mut excerpts = Vec::new();
@@ -316,7 +316,7 @@ fn recent_conversation_context(s: &App) -> String {
     output
 }
 
-fn detect_project_architecture(directory: &str) -> Option<&'static str> {
+pub(super) fn detect_project_architecture(directory: &str) -> Option<&'static str> {
     let root = std::path::Path::new(directory);
     let has = |name: &str| root.join(name).is_dir();
     if root.join("Cargo.toml").is_file() && has("apps") && has("crates") {
