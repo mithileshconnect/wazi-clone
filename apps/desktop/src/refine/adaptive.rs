@@ -252,6 +252,11 @@ pub(super) fn protect_result(original: &str, refined: &str) -> String {
     if quality_signals(original) >= 3 && token_similarity(original, refined) >= 0.90 {
         return original.to_owned();
     }
+    let original_words = original.split_whitespace().count();
+    let refined_words = refined.split_whitespace().count();
+    if original_words <= 12 && refined_words > original_words.saturating_mul(2).saturating_add(4) {
+        return original.to_owned();
+    }
     if refined.len() > original.len().saturating_mul(2).saturating_add(512) { return original.to_owned(); }
     for protected in protected_fragments(original) {
         if !refined.to_ascii_lowercase().contains(&protected.to_ascii_lowercase()) { return original.to_owned(); }
