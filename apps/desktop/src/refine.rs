@@ -997,12 +997,9 @@ pub(crate) fn toolbar(s: &App, p: &Pal, _scope: &str) -> Vec<El> {
         refine = refine.fill(p.hover);
     }
     refine = refine.disabled(busy);
-    let settings = widgets::button("⚙", ButtonVariant::Ghost)
-        .disabled(busy)
-        .on_press(|s: &mut App, tx: &mut Tx| open_settings(s, tx))
-        .build(&k)
-        .key(format!("composer-refine-settings-{scope}"));
-    vec![refine, settings]
+    // Keep provider configuration out of the composer toolbar. It remains available
+    // through the /refine settings command, and Refine opens it automatically if unconfigured.
+    vec![refine]
 }
 
 fn settings_card(s: &App, p: &Pal) -> El {
