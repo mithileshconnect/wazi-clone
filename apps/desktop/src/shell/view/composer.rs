@@ -410,6 +410,15 @@ impl ComposerHost for App {
         self.kernel.slots.get(&crate::suggestions::SUGGEST).state.held_height()
     }
     fn composer_on_change(&mut self, tx: &mut Tx) {
+        let refine_scope = crate::refine::scope_key(self);
+        let refine_matches_current = self
+            .composer_ext
+            .refine
+            .get(&refine_scope)
+            .is_none_or(|draft| draft.refined == self.composer.text);
+        if !refine_matches_current {
+            self.composer_ext.refine.invalidate(&refine_scope);
+        }
         let before = composer_on_change_guards(self);
         crate::dictation::dismiss_error(self);
         crate::plugin_host::services::composer_state::on_composer_edit(self);

@@ -240,7 +240,7 @@ static REFINE: Slot<RefineUiState> = Slot::new();
 
 /// Stable snapshot identity for each composer tab. Drafts in the same folder must not share
 /// their original prompt, so drafts are keyed by their tab IDs rather than by directory.
-fn scope_key(s: &App) -> String {
+pub(crate) fn scope_key(s: &App) -> String {
     match &*s.route {
         Route::Session { id, .. } => format!("session:{id}"),
         Route::Draft(id) => format!("draft:{id}"),
