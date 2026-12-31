@@ -335,8 +335,12 @@ fn open_settings(s: &mut App, tx: &mut Tx) {
 fn close(s: &mut App, tx: &mut Tx) {
     let state = s.kernel.slots.get_mut(&REFINE);
     state.open = false;
-    state.primary_key.text.clear();
-    state.secondary_key.text.clear();
+    // Wipe the secure-input allocations (including spare capacity), rather than merely
+    // clearing their lengths and leaving key bytes in the allocator's memory.
+    let primary_key = SecretValue::new(std::mem::take(&mut state.primary_key.text));
+    let secondary_key = SecretValue::new(std::mem::take(&mut state.secondary_key.text));
+    drop(primary_key);
+    drop(secondary_key);
     AppOverlays::on_overlay_closed(s, OVERLAY_ID);
     if crate::auto_focus_composer(tx) && s.has_composer() && !s.settings_open() {
         s.composer.focused = true;
