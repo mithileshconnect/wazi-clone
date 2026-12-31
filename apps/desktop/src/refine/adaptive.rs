@@ -241,26 +241,37 @@ pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, St
         let imperative = [
             "make", "turn", "format", "write", "keep", "use", "organize", "organise", "structure",
             "list", "explain", "prioritize", "prioritise", "focus", "avoid", "ensure", "add",
-            "remove", "preserve", "include", "exclude", "be", "do", "return", "convert",
+            "remove", "preserve", "include", "exclude", "be", "do", "don't", "never", "return", "convert",
             "rewrite", "arrange", "present", "retain", "maintain", "show", "summarize",
             "summarise", "shorten", "expand", "clarify", "combine", "separate", "rank",
             "sort", "output", "group", "prefer", "emphasize", "emphasise", "state",
+            "shorter", "short", "brief", "concise", "clear", "clearer", "detailed",
+            "professional", "formal", "casual", "simple", "structured", "readable",
+            "comprehensive", "specific",
         ].contains(&first.as_str());
         if !imperative { continue; }
 
         let prefix_word = before.split_whitespace().last().unwrap_or("")
             .trim_matches(|ch: char| !ch.is_alphanumeric()).to_ascii_lowercase();
-        // A marker completing a noun phrase is part of the agent's task, not a user suffix.
+        let boundary_text = before.trim_end_matches(char::is_whitespace);
+        let trailing_whitespace = &before[boundary_text.len()..];
+        let prior_boundary = trailing_whitespace.contains('\n')
+            || trailing_whitespace.contains('\r')
+            || boundary_text.chars().last().is_some_and(|ch| {
+                matches!(ch, '.' | '!' | '?' | ';' | ':' | '—' | '–')
+            });
+        // A marker completing a task noun phrase is task content, unless it begins a new
+        // sentence. This keeps "build a service for refining prompts" intact while allowing
+        // "build the service. For refining: make the output concise" as a suffix.
         let task_phrase = [
             "feature", "function", "system", "tool", "workflow", "process", "logic", "task",
             "request", "support", "capability", "method", "command", "option", "screen",
             "interface", "ui", "setting", "button", "model", "prompt", "pipeline", "component",
+            "api", "service", "app", "application", "product", "website", "site", "repository",
+            "repo", "project", "module", "class", "library", "package", "program", "agent",
+            "assistant", "script", "server", "client", "extension", "plugin", "engine", "solution",
         ].contains(&prefix_word.as_str());
-        if task_phrase { continue; }
-
-        let prior_boundary = before.trim_end().chars().last().is_some_and(|ch| {
-            matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n' | '—' | '–')
-        });
+        if task_phrase && !prior_boundary { continue; }
         let marker_separator = after_marker.trim_start().chars().next().is_some_and(|ch| {
             matches!(ch, ':' | ';' | ',' | '—' | '–' | '-' | '!')
         });
@@ -304,7 +315,7 @@ pub(super) fn build_adaptive_request(original: &str, context: &str, custom_instr
         instructions.push('\n');
     }
     if quality_signals(original) >= 3 {
-        instructions.push_str("Quality protection: the original prompt is already structured or constraint-rich. Keep it unchanged unless a specific, meaningful clarity or execution gap can be corrected. Do not expand it for completeness or style alone.\n");
+        instructions.push_str("The original prompt is already structured or constraint-rich. Preserve its organization and every constraint, but still look for targeted improvements to clarity, precision, ordering, and actionability. Do not assume that a detailed prompt is already optimal, and do not add filler or expand it merely to make it longer.\n");
     }
     instructions.push_str("LOSSLESS PRESERVATION (highest priority): never cut, omit, weaken, or summarize away any instruction or meaningful detail from the original prompt. Preserve all feedback, observations, criticism of previous output, comparisons between versions or approaches, reasons, examples, references, alternatives, requested research, selection steps, constraints, and desired changes. If the user says one result is better than another but still needs improvements, retain BOTH the comparison and every stated improvement. Reorganize and clarify; never replace a detailed request with a generic task summary. Every distinct point in the original must remain represented explicitly. If unsure whether a detail matters, keep it.\n");
     instructions.push_str("Quality protection: preserve the original goal, scope, constraints, negations, identifiers, numbers, names, and exact technical details. Do not add features, assumptions, files, APIs, or acceptance criteria that were not supplied or clearly implied. Optimize for execution clarity, not length. Return the original prompt unchanged if no meaningful improvement is available.\n");
@@ -331,9 +342,6 @@ pub(super) fn protect_result(original: &str, refined: &str) -> String {
     if refined.trim().is_empty() { return original.to_owned(); }
     let normalized = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     if normalized(original) == normalized(refined) { return original.to_owned(); }
-    if quality_signals(original) >= 3 && token_similarity(original, refined) >= 0.90 {
-        return original.to_owned();
-    }
     let original_words = original.split_whitespace().count();
     let refined_words = refined.split_whitespace().count();
     if original_words <= 12 && refined_words > original_words.saturating_mul(2).saturating_add(4) {
@@ -343,7 +351,7 @@ pub(super) fn protect_result(original: &str, refined: &str) -> String {
     for protected in protected_fragments(original) {
         if !refined.to_ascii_lowercase().contains(&protected.to_ascii_lowercase()) { return original.to_owned(); }
     }
-    if has_negation(original) && !has_negation(refined) { return original.to_owned(); }
+    if !constraints_preserved(original, refined) { return original.to_owned(); }
     // A refinement must not collapse detailed user feedback into a generic summary.
     // If too much of the meaningful vocabulary disappears, prefer the exact user draft.
     if content_word_coverage(original, refined) < 0.58 { return original.to_owned(); }
@@ -373,7 +381,6 @@ fn content_word_coverage(original: &str, refined: &str) -> f32 {
     if source.len() < 12 { return 1.0; }
     let output = content_words(refined);
     let overall = source.intersection(&output).count() as f32 / source.len() as f32;
-    if overall < 0.70 { return overall; }
 
     let mut clauses = 0usize;
     for segment in original.split(|ch: char| matches!(ch, '.' | '!' | '?' | ';' | '\n')) {
@@ -390,24 +397,77 @@ fn content_word_coverage(original: &str, refined: &str) -> f32 {
     }
     if clauses == 0 { 1.0 } else { overall }
 }
-fn token_similarity(left: &str, right: &str) -> f32 {
-    use std::collections::HashSet;
-    let words = |text: &str| -> HashSet<String> {
-        text.split(|ch: char| !ch.is_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .map(str::to_ascii_lowercase)
-            .collect()
-    };
-    let left = words(left);
-    let right = words(right);
-    if left.is_empty() && right.is_empty() { return 1.0; }
-    let shared = left.intersection(&right).count() as f32;
-    shared / left.len().max(right.len()) as f32
+fn constraint_markers(text: &str) -> Vec<&'static str> {
+    let words = text
+        .split(|ch: char| !ch.is_alphanumeric() && ch != '\'')
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>();
+    let normalized = format!(" {} ", words.join(" "));
+    const GROUPS: &[&[&str]] = &[
+        &["do not", "don't"],
+        &["must not", "mustn't"],
+        &["should not", "shouldn't"],
+        &["cannot", "can't", "can not"],
+        &["is not", "isn't"],
+        &["are not", "aren't"],
+        &["was not", "wasn't"],
+        &["were not", "weren't"],
+        &["does not", "doesn't"],
+        &["did not", "didn't"],
+        &["has not", "hasn't"],
+        &["have not", "haven't"],
+        &["will not", "won't"],
+        &["never"],
+        &["without"],
+        &["no"],
+        &["only"],
+        &["exactly"],
+        &["at least"],
+        &["at most"],
+        &["unless"],
+        &["except"],
+        &["required", "mandatory"],
+    ];
+    let mut markers = GROUPS
+        .iter()
+        .filter_map(|group| {
+            group.iter()
+                .any(|marker| normalized.contains(&format!(" {marker} ")))
+                .then_some(group[0])
+        })
+        .collect::<Vec<_>>();
+
+    // "not" is a standalone constraint unless it already belongs to a compound
+    // negative such as "do not", "must not", "should not", or "can not".
+    let compound_negative = [
+        "do not", "must not", "should not", "can not", "is not", "are not",
+        "was not", "were not", "does not", "did not", "has not", "have not", "will not",
+    ]
+    .iter()
+    .any(|marker| normalized.contains(&format!(" {marker} ")))
+        || ["don't", "mustn't", "shouldn't", "can't", "isn't", "aren't", "wasn't",
+            "weren't", "doesn't", "didn't", "hasn't", "haven't", "won't"]
+            .iter()
+            .any(|marker| normalized.contains(&format!(" {marker} ")));
+    if normalized.contains(" not ") && !compound_negative {
+        markers.push("not");
+    }
+
+    // Preserve standalone "must", but do not make it a second requirement when
+    // the source has the compound negative "must not"/"mustn't".
+    let compound_must_negative = ["must not", "mustn't"]
+        .iter()
+        .any(|marker| normalized.contains(&format!(" {marker} ")));
+    if normalized.contains(" must ") && !compound_must_negative {
+        markers.push("must");
+    }
+    markers
 }
 
-fn has_negation(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    ["do not", "don't", "must not", "never", "without", "no ", "only", "exactly", "wasn't", "isn't", "aren't", "doesn't", "didn't", "can't", "cannot"].iter().any(|needle| lower.contains(needle))
+fn constraints_preserved(original: &str, refined: &str) -> bool {
+    let required = constraint_markers(original);
+    let present = constraint_markers(refined);
+    required.iter().all(|marker| present.contains(marker))
 }
 
 fn protected_fragments(text: &str) -> Vec<String> {

@@ -51,6 +51,10 @@ impl RefineState {
     pub(crate) fn set(&mut self, scope: impl Into<String>, original: String, refined: String) {
         const MAX_SCOPES: usize = 24;
         let scope = scope.into();
+        if original == refined {
+            self.drafts.remove(&scope);
+            return;
+        }
         if self.drafts.len() >= MAX_SCOPES && !self.drafts.contains_key(&scope) {
             if let Some(oldest_key) = self.drafts.keys().next().cloned() {
                 self.drafts.remove(&oldest_key);
@@ -396,17 +400,15 @@ fn undo(s: &mut App, tx: &mut Tx) -> bool {
     let Some(snapshot) = s.composer_ext.refine.get(&scope) else {
         return false;
     };
-    if s.composer.text != snapshot.refined {
+    if snapshot.original == snapshot.refined || s.composer.text != snapshot.refined {
         s.composer_ext.refine.invalidate(&scope);
-
+        crate::status_toast::fail(s, "Refine", "Undo is no longer available because the refined prompt is unchanged or the draft has since changed.");
         tx.instant();
-        return false;
+        // A stale Undo click is handled; it must not unexpectedly start another refinement.
+        return true;
     }
     let original = snapshot.original.clone();
-    s.composer.text = original;
-    s.composer.mark_edited();
-    let end = s.composer.text.len();
-    s.composer.set_selection(end, end);
+    s.composer.replace_text_recorded(original);
     s.composer_on_change(tx);
     s.composer.focused = true;
     tx.focus("prompt", false);
@@ -523,13 +525,17 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
                         crate::status_toast::fail(s, "Refine", "The provider returned an empty or oversized prompt.");
                         return;
                     }
-                    s.composer.text = refined.clone();
-                    s.composer.mark_edited();
-                    let end = s.composer.text.len();
-                    s.composer.set_selection(end, end);
+                    if refined == prompt_for_request {
+                        crate::status_toast::fail(s, "Refine", "No safe changes were produced. The original prompt was kept; try a different model or a more specific refining instruction.");
+                        return;
+                    }
+                    // TextEdit::replace_text_recorded updates the content revision, layout caches,
+                    // selection, composition and edit history. Directly assigning its public text
+                    // field bypasses those invariants and can leave the visible prompt stale.
+                    s.composer.replace_text_recorded(refined.clone());
                     s.composer_on_change(tx);
-                    // Persist the snapshot after ComposerHost has compared its guards. The
-                    // tracked state change then invalidates every toolbar layout, including docked.
+                    // Persist only a real change after ComposerHost has compared its guards.
+                    // The tracked state change invalidates every toolbar layout, including docked.
                     s.composer_ext.refine.set(scope_for_reply.clone(), original.clone(), refined);
                     s.composer.focused = true;
                     tx.focus("prompt", false);
@@ -1174,7 +1180,13 @@ fn call_completion(endpoint: &str, model: &str, api_key: &str, prompt: &str, max
         return Err(format!("Provider returned HTTP {status}{detail}"));
     }
     let value: Value = serde_json::from_slice(&bytes).map_err(|_| "Provider returned invalid JSON.".to_owned())?;
-    let content = &value["choices"][0]["message"]["content"];
+    let choice = value["choices"].as_array()
+        .and_then(|choices| choices.first())
+        .ok_or_else(|| "Provider response did not include a completion choice.".to_owned())?;
+    if matches!(choice["finish_reason"].as_str(), Some("length" | "max_tokens")) {
+        return Err("Provider response reached its output-token limit; the original prompt was kept.".to_owned());
+    }
+    let content = &choice["message"]["content"];
     let output = if let Some(text) = content.as_str() {
         text.to_owned()
     } else if let Some(parts) = content.as_array() {
@@ -1203,7 +1215,7 @@ impl IfEmpty for String {
 
 pub(crate) fn toolbar(s: &App, p: &Pal, _scope: &str) -> Vec<El> {
     let scope = scope_key(s);
-    let active = s.composer_ext.refine.get(&scope).is_some_and(|draft| draft.refined == s.composer.text);
+    let active = s.composer_ext.refine.get(&scope).is_some_and(|draft| draft.original != draft.refined && draft.refined == s.composer.text);
     let busy = s.kernel.slots.get(&REFINE).busy;
     let k = kit(p);
     let label = if active { "Undo" } else { "Refine" };

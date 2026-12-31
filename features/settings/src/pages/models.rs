@@ -297,6 +297,8 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         .gap(12.0);
     if !s.settings().model_roles() {
         body = body.child(super::roles::title_model_section(s, p));
+    } else {
+        body = body.child(super::roles::refine_settings_section::<H>(p));
     }
     if split.groups.is_empty() && split.free.is_none() {
         let status = if searching {

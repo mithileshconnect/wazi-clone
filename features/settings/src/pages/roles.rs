@@ -443,6 +443,15 @@ pub fn title_model_section<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal
         ))
 }
 
+/// Prompt-refinement settings remain available on Models when Model roles is enabled.
+pub fn refine_settings_section<H: SettingsHost + 'static>(p: &Pal) -> El {
+    col()
+        .key("settings-models-refine-preferences")
+        .w_full()
+        .mb(12.0)
+        .child(crate::list(p, "settings-models-refine-list", vec![refine_settings_row::<H>(p)]))
+}
+
 fn subagent_title(entry: &SubagentEntry) -> String {
     match entry.builtin {
         Some(b) => b.title().to_owned(),
