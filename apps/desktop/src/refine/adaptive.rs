@@ -220,12 +220,30 @@ pub(super) fn protect_result(original: &str, refined: &str) -> String {
     if refined.trim().is_empty() { return original.to_owned(); }
     let normalized = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     if normalized(original) == normalized(refined) { return original.to_owned(); }
+    if quality_signals(original) >= 3 && token_similarity(original, refined) >= 0.90 {
+        return original.to_owned();
+    }
     if refined.len() > original.len().saturating_mul(2).saturating_add(512) { return original.to_owned(); }
     for protected in protected_fragments(original) {
         if !refined.to_ascii_lowercase().contains(&protected.to_ascii_lowercase()) { return original.to_owned(); }
     }
     if has_negation(original) && !has_negation(refined) { return original.to_owned(); }
     refined.to_owned()
+}
+
+fn token_similarity(left: &str, right: &str) -> f32 {
+    use std::collections::HashSet;
+    let words = |text: &str| -> HashSet<String> {
+        text.split(|ch: char| !ch.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect()
+    };
+    let left = words(left);
+    let right = words(right);
+    if left.is_empty() && right.is_empty() { return 1.0; }
+    let shared = left.intersection(&right).count() as f32;
+    shared / left.len().max(right.len()) as f32
 }
 
 fn has_negation(text: &str) -> bool {
