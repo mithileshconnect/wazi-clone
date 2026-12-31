@@ -88,7 +88,7 @@ struct Classification { domains: Vec<(Domain, u8)>, intent: Intent, confidence: 
 fn count_matches(text: &str, terms: &[&str]) -> u8 {
     terms.iter().filter(|term| {
         if term.len() <= 3 {
-            text.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == **term)
+            text.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == *term)
         } else {
             text.contains(*term)
         }
