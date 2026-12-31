@@ -776,14 +776,10 @@ fn test_and_save(s: &mut App, _tx: &mut Tx) {
                 };
 
                 let secondary_key = if secondary_input.as_str().is_empty() {
-                    if secondary_endpoint.is_empty() {
-                        None
-                    } else {
-                        secrets::get_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY).map(|key| {
-                            secondary_saved = true;
-                            key
-                        })
-                    }
+                    secrets::get_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY).map(|key| {
+                        secondary_saved = true;
+                        key
+                    })
                 } else {
                     if !secrets::set_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY, secondary_input.as_str()) {
                         return Err("The secondary API key could not be saved to the OS credential store.".to_owned());
@@ -793,7 +789,7 @@ fn test_and_save(s: &mut App, _tx: &mut Tx) {
                 };
 
                 // Use enough output tokens for providers with reasoning/preamble overhead.
-                let _ = call_completion(&primary_endpoint, &config.primary_model, primary_key.as_str(), "Reply with exactly: OK.", 128)?;
+                let _ = call_completion(&primary_endpoint, &config.primary_model, primary_key.as_str(), "Reply with exactly: OK.", 512)?;
                 if !secondary_endpoint.is_empty() && config.strategy != Strategy::Primary {
                     let key = secondary_key.as_ref()
                         .ok_or_else(|| "The saved secondary API key could not be read. Enter it again.".to_owned())?;
@@ -1084,7 +1080,7 @@ fn settings_card(s: &App, p: &Pal) -> El {
     }
 
     let scroll = scroller("wazi-refine-settings-scroll")
-        .build::<App>(p, col().w_full().h(500.0), body);
+        .build::<App>(p, col().w_full().h(390.0), body);
     let footer = row().w_full().center_y().gap(8.0)
         .child(widgets::button("Test & save", ButtonVariant::Contrast)
             .disabled(busy)
@@ -1103,7 +1099,7 @@ fn settings_card(s: &App, p: &Pal) -> El {
         .key("wazi-refine-settings")
         .label_static("Refine settings")
         .w_full()
-        .h(600.0)
+        .h(500.0)
         .px(22.0)
         .pt(22.0)
         .pb(18.0)
