@@ -785,7 +785,7 @@ fn run_strategy(
             let primary_endpoint = primary.endpoint.clone();
             let primary_model = primary.model.clone();
             let primary_secret = primary.key;
-            std::thread::Builder::new()
+            let _primary_worker = std::thread::Builder::new()
                 .name("wazi-refine-primary".to_owned())
                 .spawn(move || {
                     let result = call_completion(&primary_endpoint, &primary_model, primary_secret.as_str(), &primary_prompt, 4096);
@@ -796,7 +796,7 @@ fn run_strategy(
             let secondary_prompt = prompt;
             let secondary_endpoint = config.secondary_endpoint.clone();
             let secondary_model = config.secondary_model.clone();
-            std::thread::Builder::new()
+            let _secondary_worker = std::thread::Builder::new()
                 .name("wazi-refine-secondary".to_owned())
                 .spawn(move || {
                     let result = call_completion(&secondary_endpoint, &secondary_model, secondary_key.as_str(), &secondary_prompt, 4096);
