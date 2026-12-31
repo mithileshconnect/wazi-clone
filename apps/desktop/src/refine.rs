@@ -18,7 +18,7 @@ use opencode_ui::{
     widgets::{self, DialogKind, Fit},
 };
 use rune::{El, Key, TextEdit, TextStyle, Tx, col, row, spacer, text};
-use rune_kit::{ButtonVariant, TextInput};
+use rune_kit::{ButtonVariant, Select, SelectAppearance, TextInput};
 use serde_json::{Value, json};
 
 use crate::{App, Route, pickers::PickerHost as _};
@@ -148,6 +148,10 @@ struct RefineConfig {
     include_context: bool,
     primary_has_key: bool,
     secondary_has_key: bool,
+    primary_models: Vec<String>,
+    secondary_models: Vec<String>,
+    primary_models_open: bool,
+    secondary_models_open: bool,
 }
 
 impl Default for RefineConfig {
@@ -161,6 +165,10 @@ impl Default for RefineConfig {
             include_context: true,
             primary_has_key: false,
             secondary_has_key: false,
+            primary_models: Vec::new(),
+            secondary_models: Vec::new(),
+            primary_models_open: false,
+            secondary_models_open: false,
         }
     }
 }
@@ -859,6 +867,143 @@ fn test_and_save(s: &mut App, _tx: &mut Tx) {
     });
 }
 
+fn fetch_models(s: &mut App, primary: bool, _tx: &mut Tx) {
+    ensure_loaded(s);
+    let state = s.kernel.slots.get_mut(&REFINE);
+    if state.busy {
+        return;
+    }
+    let endpoint = if primary { state.primary_endpoint.text.trim() } else { state.secondary_endpoint.text.trim() }.to_owned();
+    if endpoint.is_empty() {
+        state.message = Some(("Enter the provider API endpoint before fetching models.".to_owned(), true));
+        return;
+    }
+    let store = secrets::default_store();
+    let key_id = if primary { PRIMARY_KEY } else { SECONDARY_KEY };
+    let typed_key = if primary { state.primary_key.text.trim() } else { state.secondary_key.text.trim() }.to_owned();
+    state.busy = true;
+    state.message = None;
+    s.job(move |_server| {
+        #[cfg(target_arch = "wasm32")]
+        let result: Result<Vec<String>, String> = Err("Model discovery requires the native desktop build.".to_owned());
+        #[cfg(not(target_arch = "wasm32"))]
+        let result = (|| {
+            let key = if typed_key.is_empty() {
+                secrets::get_in(&store, KEYRING_NAMESPACE, key_id)
+                    .ok_or_else(|| "No saved API key was found. Save the provider key first.".to_owned())?
+            } else {
+                SecretValue::new(typed_key)
+            };
+            fetch_provider_models(&endpoint, key.as_str())
+        })();
+        Box::new(move |s: &mut App, tx: &mut Tx| {
+            let state = s.kernel.slots.get_mut(&REFINE);
+            state.busy = false;
+            match result {
+                Ok(models) if models.is_empty() => {
+                    state.message = Some(("The provider returned no model IDs. Enter a model ID manually.".to_owned(), true));
+                    crate::status_toast::fail(s, "Refine models", "The provider returned no available models.");
+                }
+                Ok(models) => {
+                    if primary {
+                        state.primary_models = models;
+                        state.primary_models_open = true;
+                    } else {
+                        state.secondary_models = models;
+                        state.secondary_models_open = true;
+                    }
+                    state.message = Some((format!("Fetched {} models. Choose one from the dropdown.", if primary { state.primary_models.len() } else { state.secondary_models.len() }), false));
+                    crate::status_toast::succeed(s, "Refine models", "Available models fetched.");
+                }
+                Err(err) => {
+                    state.message = Some((err.clone(), true));
+                    crate::status_toast::fail(s, "Refine models", &err);
+                }
+            }
+            tx.animated();
+        }) as crate::jobs::Apply
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn fetch_provider_models(endpoint: &str, api_key: &str) -> Result<Vec<String>, String> {
+    let endpoint = validate_endpoint(endpoint)?;
+    let base = endpoint.trim_end_matches("/chat/completions").trim_end_matches('/');
+    let models_url = format!("{base}/models");
+    let agent = net_trust::build_agent(
+        net_trust::agent_config()
+            .timeout_global(Some(Duration::from_secs(25)))
+            .http_status_as_error(false)
+            .max_redirects(2)
+            .build(),
+    );
+    let mut response = agent.get(&models_url)
+        .header("Authorization", format!("Bearer {api_key}"))
+        .header("Accept", "application/json")
+        .call()
+        .map_err(|err| format!("Could not fetch provider models: {err}"))?;
+    let status = response.status().as_u16();
+    let bytes = response.body_mut().with_config().limit(1024 * 1024).read_to_vec()
+        .map_err(|err| format!("Could not read provider model list: {err}"))?;
+    if status < 200 || status >= 300 {
+        let message = serde_json::from_slice::<Value>(&bytes).ok()
+            .and_then(|value| value["error"]["message"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let detail = if message.is_empty() { String::new() } else { format!(": {}", message.chars().take(220).collect::<String>()) };
+        return Err(format!("Provider model list returned HTTP {status}{detail}"));
+    }
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "Provider returned an invalid model list.".to_owned())?;
+    let mut models = value["data"].as_array().into_iter().flatten()
+        .filter_map(|item| item["id"].as_str())
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    models.sort();
+    models.dedup();
+    Ok(models)
+}
+
+fn model_select(s: &App, p: &Pal, primary: bool, layer: &mut Vec<El>) -> El {
+    let state = s.kernel.slots.get(&REFINE);
+    let (models, current, open) = if primary {
+        (&state.primary_models, state.primary_model.text.as_str(), state.primary_models_open)
+    } else {
+        (&state.secondary_models, state.secondary_model.text.as_str(), state.secondary_models_open)
+    };
+    let k = kit(p);
+    Select::new(if primary { "refine-primary-model-select" } else { "refine-secondary-model-select" }, models)
+        .label("Model")
+        .placeholder("Fetch models to choose")
+        .appearance(SelectAppearance::Field)
+        .fill()
+        .current((!current.trim().is_empty()).then_some(current))
+        .open(open)
+        .on_toggle(move |s: &mut App| {
+            let state = s.kernel.slots.get_mut(&REFINE);
+            if primary { state.primary_models_open = !state.primary_models_open; }
+            else { state.secondary_models_open = !state.secondary_models_open; }
+        })
+        .on_close(move |s: &mut App| {
+            let state = s.kernel.slots.get_mut(&REFINE);
+            if primary { state.primary_models_open = false; }
+            else { state.secondary_models_open = false; }
+        })
+        .on_choose(move |s: &mut App, value: &str, tx: &mut Tx| {
+            let state = s.kernel.slots.get_mut(&REFINE);
+            if primary {
+                state.primary_model = TextEdit::new(value);
+                state.primary_models_open = false;
+            } else {
+                state.secondary_model = TextEdit::new(value);
+                state.secondary_models_open = false;
+            }
+            state.message = None;
+            tx.instant();
+        })
+        .build(&k, layer)
+}
+
 fn forget_keys(s: &mut App, _tx: &mut Tx) {
     ensure_loaded(s);
     if s.kernel.slots.get(&REFINE).busy {
@@ -1054,7 +1199,7 @@ pub(crate) fn toolbar(s: &App, p: &Pal, _scope: &str) -> Vec<El> {
     vec![refine]
 }
 
-fn settings_card(s: &App, p: &Pal) -> El {
+fn settings_card(s: &App, p: &Pal, layer: &mut Vec<El>) -> El {
     let k = kit(p);
     let state = s.kernel.slots.get(&REFINE);
     let busy = state.busy;
@@ -1066,11 +1211,27 @@ fn settings_card(s: &App, p: &Pal) -> El {
         .child(text("Tip: Groq is the preferred free-provider option; NVIDIA NIM is another option. Try the GPT-OSS 120B model where available. Check each provider's current free-tier limits.").font(widgets::BODY).color(p.accent).wrap())
         .child(text("Primary provider").font(widgets::BODY_MED).color(p.text))
         .child(field(p, "refine-primary-endpoint", "API endpoint", &state.primary_endpoint, primary_endpoint_edit, "https://api.example.com/v1/chat/completions", false, busy))
-        .child(field(p, "refine-primary-model", "Model", &state.primary_model, primary_model_edit, "provider/model-name", false, busy))
+        .child(if state.primary_models.is_empty() {
+            field(p, "refine-primary-model", "Model ID (manual fallback)", &state.primary_model, primary_model_edit, "provider/model-name", false, busy)
+        } else {
+            model_select(s, p, true, layer)
+        })
+        .child(widgets::button("Fetch models", ButtonVariant::Ghost)
+            .disabled(busy)
+            .on_press(|s: &mut App, tx: &mut Tx| fetch_models(s, true, tx))
+            .build(&k).key("refine-primary-fetch-models"))
         .child(field(p, "refine-primary-key", "API key", &state.primary_key, primary_key_edit, if state.primary_has_key { "Saved key — leave blank to keep it" } else { "Paste API key" }, true, busy))
         .child(text("Optional secondary provider").font(widgets::BODY_MED).color(p.text))
         .child(field(p, "refine-secondary-endpoint", "Fallback / race endpoint", &state.secondary_endpoint, secondary_endpoint_edit, "https://other-provider.example/v1/chat/completions", false, busy))
-        .child(field(p, "refine-secondary-model", "Model", &state.secondary_model, secondary_model_edit, "provider/model-name", false, busy))
+        .child(if state.secondary_models.is_empty() {
+            field(p, "refine-secondary-model", "Model ID (manual fallback)", &state.secondary_model, secondary_model_edit, "provider/model-name", false, busy)
+        } else {
+            model_select(s, p, false, layer)
+        })
+        .child(widgets::button("Fetch models", ButtonVariant::Ghost)
+            .disabled(busy)
+            .on_press(|s: &mut App, tx: &mut Tx| fetch_models(s, false, tx))
+            .build(&k).key("refine-secondary-fetch-models"))
         .child(field(p, "refine-secondary-key", "API key", &state.secondary_key, secondary_key_edit, if state.secondary_has_key { "Saved key — leave blank to keep it" } else { "Paste API key" }, true, busy))
         .child(row().w_full().center_y().gap(8.0)
             .child(widgets::button(format!("Strategy: {}", state.strategy.label()), ButtonVariant::Ghost)
@@ -1158,15 +1319,18 @@ impl Feature<App> for RefineFeature {
                         return Vec::new();
                     }
                     let p = crate::palette::pal(s.dark(cx));
-                    let panel = settings_card(s, &p).modal_tx(true, |s: &mut App, tx: &mut Tx| close(s, tx));
-                    widgets::sized_modal(
+                    let mut select_layer = Vec::new();
+                    let panel = settings_card(s, &p, &mut select_layer).modal_tx(true, |s: &mut App, tx: &mut Tx| close(s, tx));
+                    let mut layers = widgets::sized_modal(
                         "wazi-refine-settings",
                         &p,
                         DialogSize::Large,
                         Fit::Anchored,
                         widgets::dialog_window(cx, s.effective_zoom()),
                         panel,
-                    )
+                    );
+                    layers.extend(select_layer);
+                    layers
                 })
                 .with_key(|s, ev, tx| {
                     if s.kernel.slots.get(&REFINE).open && ev.key == Key::Escape {
