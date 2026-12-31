@@ -6,7 +6,7 @@ const MAX_ADAPTIVE_CONTEXT_BYTES: usize = 6 * 1024;
 const MAX_INSTRUCTION_BYTES: usize = 3 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Domain { ThreeD, Software, UiUx, Debugging, Game, AiMl, DevOps, Data, Automation, Creative, VideoAudio, Writing, Research }
+enum Domain { ThreeD, Software, UiUx, Debugging, Game, AiMl, DevOps, Data, Automation, Creative, VideoAudio, Writing, Research, General }
 
 impl Domain {
     fn label(self) -> &'static str {
@@ -15,7 +15,7 @@ impl Domain {
             Self::Debugging => "Debugging", Self::Game => "Game Development", Self::AiMl => "AI / Machine Learning",
             Self::DevOps => "DevOps / Infrastructure", Self::Data => "Data / Analytics", Self::Automation => "Automation",
             Self::Creative => "Creative Design", Self::VideoAudio => "Video / Audio", Self::Writing => "Writing / Content",
-            Self::Research => "Research",
+            Self::Research => "Research", Self::General => "General",
         }
     }
     fn terms(self) -> &'static [&'static str] {
@@ -33,6 +33,7 @@ impl Domain {
             Self::VideoAudio => &["video", "audio", "remotion", "timeline", "clip", "voiceover", "subtitle", "sound", "music", "ffmpeg", "animation", "frame", "rendering", "mixing"],
             Self::Writing => &["write", "rewrite", "copy", "article", "blog", "email", "script", "story", "content", "tone", "narrative", "documentation", "draft", "proofread"],
             Self::Research => &["research", "compare", "sources", "evidence", "latest", "investigate", "benchmark", "fact-check", "cite", "study", "find information", "verify facts"],
+            Self::General => &[],
         }
     }
     fn instructions(self) -> &'static str {
@@ -50,6 +51,7 @@ impl Domain {
             Self::VideoAudio => "Video / audio: clarify source assets, sequence or timeline, duration, frame rate or audio format, editing/synchronization requirements, export target, and quality constraints where relevant.",
             Self::Writing => "Writing / content: clarify audience, purpose, tone, structure, factual boundaries, length constraints, and desired reader action while preserving the author's voice.",
             Self::Research => "Research: clarify the question and scope, distinguish facts from assumptions, prioritize reliable evidence and current sources, and state uncertainty and source requirements.",
+            Self::General => "General: preserve the request purpose, audience, constraints, and desired outcome; improve clarity only where useful.",
         }
     }
 }
@@ -111,7 +113,7 @@ fn classify(prompt: &str, context: &str) -> Classification {
     scored.sort_by(|a, b| b.1.cmp(&a.1));
     let top = scored.first().map_or(0, |(_, score)| *score);
     let confidence = if top >= 6 { Confidence::High } else if top >= 3 { Confidence::Medium } else { Confidence::Low };
-    if confidence == Confidence::Low { scored.clear(); }
+    if confidence == Confidence::Low { scored.clear(); scored.push((Domain::General, 0)); }
     else if confidence == Confidence::High { scored.truncate(1); }
     else {
         scored.retain(|(_, score)| *score >= 2 && score.saturating_mul(2) >= top);
@@ -135,7 +137,7 @@ fn context_mentions_domain(context: &str, domain: Domain) -> bool {
         Domain::Data => &["sql", "analytics", "dataset", "warehouse"],
         Domain::Automation => &["n8n", "webhook", "workflow"],
         Domain::VideoAudio => &["remotion", "ffmpeg", "video", "audio"],
-        Domain::Debugging | Domain::Creative | Domain::Writing | Domain::Research => &[],
+        Domain::Debugging | Domain::Creative | Domain::Writing | Domain::Research | Domain::General => &[],
     };
     terms.iter().any(|term| context.contains(term))
 }
