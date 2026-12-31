@@ -672,11 +672,11 @@ fn recent_conversation_context(s: &App) -> String {
     for message in transcript.messages.iter().rev() {
         let excerpt = match message {
             opencode_kit::model::Message::User { text, .. } => {
-                Some(("User", text.with_str(|value| value.trim().to_owned())))
+                Some(("User", text.prefix(700).trim().to_owned()))
             }
             opencode_kit::model::Message::Assistant(assistant) => assistant.parts.iter().rev().find_map(|part| {
                 if let opencode_kit::model::Part::Text { text } = part {
-                    let value = text.with_str(|value| value.trim().to_owned());
+                    let value = text.prefix(700).trim().to_owned();
                     (!value.is_empty()).then_some(("Assistant", value))
                 } else {
                     None
