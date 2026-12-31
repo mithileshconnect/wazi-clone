@@ -122,8 +122,10 @@ fn classify(prompt: &str, context: &str) -> Classification {
     let top = scored.first().map_or(0, |(_, score)| *score);
     let confidence = if top >= 6 { Confidence::High } else if top >= 2 { Confidence::Medium } else { Confidence::Low };
     if confidence == Confidence::Low { scored.clear(); scored.push((Domain::General, 0)); }
-    else if confidence == Confidence::High { scored.truncate(1); }
-    else {
+    else if confidence == Confidence::High {
+        scored.retain(|(_, score)| *score == top || (*score >= 3 && score.saturating_mul(2) >= top));
+        scored.truncate(4);
+    } else {
         scored.retain(|(_, score)| *score >= 2 && score.saturating_mul(2) >= top);
         scored.truncate(4);
     }
