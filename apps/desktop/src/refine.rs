@@ -14,6 +14,7 @@ use opencode_plugin_runtime::secrets::{self, SecretValue};
 use opencode_ui::{
     dialog::DialogSize,
     palette::{Pal, kit},
+    scroller::scroller,
     widgets::{self, DialogKind, Fit},
 };
 use rune::{El, Key, TextEdit, TextStyle, Tx, row, spacer, text};
@@ -749,57 +750,92 @@ fn test_and_save(s: &mut App, _tx: &mut Tx) {
     let store = secrets::default_store();
     s.job(move |_server| {
         #[cfg(target_arch = "wasm32")]
-        let result: Result<(), String> = Err("The operating system credential store is available only in the native desktop build.".to_owned());
+        let (primary_saved, secondary_saved, result): (bool, bool, Result<(), String>) = (
+            false,
+            false,
+            Err("The operating system credential store is available only in the native desktop build.".to_owned()),
+        );
         #[cfg(not(target_arch = "wasm32"))]
-        let result = (|| {
-            let primary_key = if primary_input.as_str().is_empty() {
-                secrets::get_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY)
-                    .ok_or_else(|| "The saved primary API key could not be read. Enter it again.".to_owned())?
-            } else {
-                primary_input.clone()
-            };
-            let _ = call_completion(&primary_endpoint, &config.primary_model, primary_key.as_str(), "Reply with exactly: OK.", 24)?;
-
-            if !secondary_endpoint.is_empty() && config.strategy != Strategy::Primary {
-                let secondary_key = if secondary_input.as_str().is_empty() {
-                    secrets::get_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY)
-                        .ok_or_else(|| "The saved secondary API key could not be read. Enter it again.".to_owned())?
+        let (primary_saved, secondary_saved, result) = {
+            // Save credentials before testing connectivity. A provider can accept the key but
+            // return an empty/non-standard test response; that must not discard the user's key.
+            let mut primary_saved = false;
+            let mut secondary_saved = false;
+            let result = (|| {
+                let primary_key = if primary_input.as_str().is_empty() {
+                    let key = secrets::get_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY)
+                        .ok_or_else(|| "The saved primary API key could not be read. Enter it again.".to_owned())?;
+                    primary_saved = true;
+                    key
                 } else {
-                    secondary_input.clone()
+                    if !secrets::set_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY, primary_input.as_str()) {
+                        return Err("The primary API key could not be saved to the OS credential store.".to_owned());
+                    }
+                    primary_saved = true;
+                    primary_input.clone()
                 };
-                let _ = call_completion(&secondary_endpoint, &config.secondary_model, secondary_key.as_str(), "Reply with exactly: OK.", 24)?;
-            }
 
-            if !primary_input.as_str().is_empty()
-                && !secrets::set_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY, primary_input.as_str())
-            {
-                return Err("The primary API key could not be saved to the OS credential store.".to_owned());
-            }
-            if !secondary_input.as_str().is_empty()
-                && !secrets::set_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY, secondary_input.as_str())
-            {
-                return Err("The secondary API key could not be saved to the OS credential store.".to_owned());
-            }
-            Ok(())
-        })();
+                let secondary_key = if secondary_input.as_str().is_empty() {
+                    if secondary_endpoint.is_empty() {
+                        None
+                    } else {
+                        secrets::get_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY).map(|key| {
+                            secondary_saved = true;
+                            key
+                        })
+                    }
+                } else {
+                    if !secrets::set_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY, secondary_input.as_str()) {
+                        return Err("The secondary API key could not be saved to the OS credential store.".to_owned());
+                    }
+                    secondary_saved = true;
+                    Some(secondary_input.clone())
+                };
+
+                // Use enough output tokens for providers with reasoning/preamble overhead.
+                let _ = call_completion(&primary_endpoint, &config.primary_model, primary_key.as_str(), "Reply with exactly: OK.", 128)?;
+                if !secondary_endpoint.is_empty() && config.strategy != Strategy::Primary {
+                    let key = secondary_key.as_ref()
+                        .ok_or_else(|| "The saved secondary API key could not be read. Enter it again.".to_owned())?;
+                    let _ = call_completion(&secondary_endpoint, &config.secondary_model, key.as_str(), "Reply with exactly: OK.", 128)?;
+                }
+                Ok(())
+            })();
+            (primary_saved, secondary_saved, result)
+        };
 
         Box::new(move |s: &mut App, tx: &mut Tx| {
             let state = s.kernel.slots.get_mut(&REFINE);
             state.busy = false;
             state.primary_key = TextEdit::new("");
             state.secondary_key = TextEdit::new("");
+            state.primary_has_key = primary_saved;
+            state.secondary_has_key = secondary_saved;
+            if primary_saved {
+                let mut saved = config.clone();
+                saved.primary_has_key = true;
+                saved.secondary_has_key = secondary_saved;
+                persist_config(&saved);
+            }
             match result {
                 Ok(()) => {
-                    state.primary_has_key = config.primary_has_key;
-                    state.secondary_has_key = config.secondary_has_key;
-                    let saved = config.clone();
+                    let mut saved = config.clone();
+                    saved.primary_has_key = true;
+                    saved.secondary_has_key = secondary_saved;
+                    state.primary_has_key = true;
+                    state.secondary_has_key = secondary_saved;
                     persist_config(&saved);
                     state.message = Some(("Connection tested and settings saved.".to_owned(), false));
                     crate::status_toast::succeed(s, "Refine", "Provider settings saved. You can now refine a draft.");
                 }
                 Err(err) => {
-                    state.message = Some((err.clone(), true));
-                    crate::status_toast::fail(s, "Refine settings", &err);
+                    let message = if primary_saved {
+                        format!("API key saved, but the connection test failed: {err}")
+                    } else {
+                        err.clone()
+                    };
+                    state.message = Some((message.clone(), true));
+                    crate::status_toast::fail(s, "Refine settings", &message);
                 }
             }
             tx.animated();
@@ -1006,13 +1042,10 @@ fn settings_card(s: &App, p: &Pal) -> El {
     let k = kit(p);
     let state = s.kernel.slots.get(&REFINE);
     let busy = state.busy;
-    let mut card = widgets::dialog_card(p, DialogKind::Form)
-        .key("wazi-refine-settings")
-        .label_static("Refine settings")
-        .px(22.0)
-        .pt(22.0)
-        .pb(18.0)
-        .gap(10.0)
+
+    // Keep the action row outside the scrolling content so errors and long context previews
+    // cannot push Test & Save / Forget / Done beyond the bottom of the dialog.
+    let mut body = col().w_full().gap(10.0)
         .child(text("Refine prompts with an OpenAI-compatible Chat Completions API. Provider requests are made directly from Wazi.").font(widgets::BODY).color(p.muted).wrap())
         .child(text("Primary provider").font(widgets::BODY_MED).color(p.text))
         .child(field(p, "refine-primary-endpoint", "API endpoint", &state.primary_endpoint, primary_endpoint_edit, "https://api.example.com/v1/chat/completions", false, busy))
@@ -1042,13 +1075,17 @@ fn settings_card(s: &App, p: &Pal) -> El {
         .child(text("Context preview").font(widgets::BODY_MED).color(p.text))
         .child(text(if state.include_context { context_preview(s) } else { "Context is disabled.".to_owned() }).font(widgets::BODY).color(p.muted).wrap())
         .child(text("API keys are saved in the operating system credential store, not in settings. No source files or .env files are read. Race mode sends both requests; both providers may consume quota.").font(widgets::BODY).color(p.muted).wrap());
+
     if let Some((message, error)) = &state.message {
-        card = card.child(text(message.clone()).font(widgets::BODY).color(if *error { p.danger } else { p.accent }).wrap());
+        body = body.child(text(message.clone()).font(widgets::BODY).color(if *error { p.danger } else { p.accent }).wrap());
     }
     if busy {
-        card = card.child(widgets::status_row(p, "refine-settings-busy", "Testing provider connection…"));
+        body = body.child(widgets::status_row(p, "refine-settings-busy", "Testing provider connection…"));
     }
-    card.child(row().w_full().center_y().gap(8.0)
+
+    let scroll = scroller("wazi-refine-settings-scroll")
+        .build::<App>(p, col().w_full().h(500.0), body);
+    let footer = row().w_full().center_y().gap(8.0)
         .child(widgets::button("Test & save", ButtonVariant::Contrast)
             .disabled(busy)
             .on_press(|s: &mut App, tx: &mut Tx| test_and_save(s, tx))
@@ -1060,9 +1097,20 @@ fn settings_card(s: &App, p: &Pal) -> El {
         .child(spacer())
         .child(widgets::button("Done", ButtonVariant::Ghost)
             .on_press(|s: &mut App, tx: &mut Tx| close(s, tx))
-            .build(&k).key("refine-close")))
-}
+            .build(&k).key("refine-close"));
 
+    widgets::dialog_card(p, DialogKind::Form)
+        .key("wazi-refine-settings")
+        .label_static("Refine settings")
+        .w_full()
+        .h(600.0)
+        .px(22.0)
+        .pt(22.0)
+        .pb(18.0)
+        .gap(10.0)
+        .child(scroll)
+        .child(footer)
+}
 pub struct RefineFeature;
 
 impl Feature<App> for RefineFeature {
