@@ -598,48 +598,57 @@ fn input_changed(s: &mut App, tx: &mut Tx) {
 
 fn test_and_save(s: &mut App, _tx: &mut Tx) {
     ensure_loaded(s);
-    let (config, primary_input, secondary_input) = {
+    let (config, primary_endpoint, secondary_endpoint, primary_input, secondary_input) = {
         let state = s.kernel.slots.get_mut(&REFINE);
         if state.busy {
             return;
         }
-        let primary_input = SecretValue::new(std::mem::take(&mut state.primary_key.text));
-        let secondary_input = SecretValue::new(std::mem::take(&mut state.secondary_key.text));
+
         let mut config = config_from_ui(state);
-        config.primary_has_key = state.primary_has_key || !primary_input.as_str().is_empty();
-        config.secondary_has_key = state.secondary_has_key || !secondary_input.as_str().is_empty();
-        if let Err(err) = validate_config(&config, config.primary_has_key, config.secondary_has_key) {
-            state.primary_key = TextEdit::new("");
-            state.secondary_key = TextEdit::new("");
+        let primary_key_present = state.primary_has_key || !state.primary_key.text.trim().is_empty();
+        let secondary_key_present = state.secondary_has_key || !state.secondary_key.text.trim().is_empty();
+        config.primary_has_key = primary_key_present;
+        config.secondary_has_key = secondary_key_present;
+
+        if let Err(err) = validate_config(&config, primary_key_present, secondary_key_present) {
             state.message = Some((err, true));
             return;
         }
-        state.busy = true;
-        state.message = None;
-        (config, primary_input, secondary_input)
-    };
-    let primary_endpoint = match validate_endpoint(&config.primary_endpoint) {
-        Ok(v) => v,
-        Err(err) => {
-            let state = s.kernel.slots.get_mut(&REFINE);
-            state.busy = false;
-            state.message = Some((err, true));
+        if state.primary_key.text.len() > secrets::MAX_SECRET_BYTES
+            || state.secondary_key.text.len() > secrets::MAX_SECRET_BYTES
+        {
+            state.message = Some((format!("API keys must be no larger than {} bytes.", secrets::MAX_SECRET_BYTES), true));
             return;
         }
-    };
-    let secondary_endpoint = if config.secondary_endpoint.trim().is_empty() {
-        String::new()
-    } else {
-        match validate_endpoint(&config.secondary_endpoint) {
-            Ok(v) => v,
+
+        let primary_endpoint = match validate_endpoint(&config.primary_endpoint) {
+            Ok(endpoint) => endpoint,
             Err(err) => {
-                let state = s.kernel.slots.get_mut(&REFINE);
-                state.busy = false;
                 state.message = Some((err, true));
                 return;
             }
-        }
+        };
+        let secondary_endpoint = if config.secondary_endpoint.trim().is_empty() {
+            String::new()
+        } else {
+            match validate_endpoint(&config.secondary_endpoint) {
+                Ok(endpoint) => endpoint,
+                Err(err) => {
+                    state.message = Some((err, true));
+                    return;
+                }
+            }
+        };
+
+        // Take secret input only after all local validation succeeds. The TextEdits are always
+        // blanked before the worker is launched so key material is not retained by the settings UI.
+        let primary_input = SecretValue::new(std::mem::take(&mut state.primary_key.text));
+        let secondary_input = SecretValue::new(std::mem::take(&mut state.secondary_key.text));
+        state.busy = true;
+        state.message = None;
+        (config, primary_endpoint, secondary_endpoint, primary_input, secondary_input)
     };
+
     let store = secrets::default_store();
     s.job(move |_server| {
         #[cfg(target_arch = "wasm32")]
@@ -653,29 +662,30 @@ fn test_and_save(s: &mut App, _tx: &mut Tx) {
                 primary_input.clone()
             };
             let _ = call_completion(&primary_endpoint, &config.primary_model, primary_key.as_str(), "Reply with exactly: OK.", 24)?;
-            if !secondary_endpoint.is_empty() {
+
+            if !secondary_endpoint.is_empty() && config.strategy != Strategy::Primary {
                 let secondary_key = if secondary_input.as_str().is_empty() {
-                    if config.secondary_has_key {
-                        Some(secrets::get_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY))
-                    } else {
-                        None
-                    }
+                    secrets::get_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY)
+                        .ok_or_else(|| "The saved secondary API key could not be read. Enter it again.".to_owned())?
                 } else {
-                    Some(secondary_input.clone())
+                    secondary_input.clone()
                 };
-                if let Some(key) = secondary_key {
-                    let key = key.ok_or_else(|| "The saved secondary API key could not be read. Enter it again.".to_owned())?;
-                    let _ = call_completion(&secondary_endpoint, &config.secondary_model, key.as_str(), "Reply with exactly: OK.", 24)?;
-                }
+                let _ = call_completion(&secondary_endpoint, &config.secondary_model, secondary_key.as_str(), "Reply with exactly: OK.", 24)?;
             }
-            if !primary_input.as_str().is_empty() && !secrets::set_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY, primary_input.as_str()) {
+
+            if !primary_input.as_str().is_empty()
+                && !secrets::set_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY, primary_input.as_str())
+            {
                 return Err("The primary API key could not be saved to the OS credential store.".to_owned());
             }
-            if !secondary_input.as_str().is_empty() && !secrets::set_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY, secondary_input.as_str()) {
+            if !secondary_input.as_str().is_empty()
+                && !secrets::set_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY, secondary_input.as_str())
+            {
                 return Err("The secondary API key could not be saved to the OS credential store.".to_owned());
             }
             Ok(())
         })();
+
         Box::new(move |s: &mut App, tx: &mut Tx| {
             let state = s.kernel.slots.get_mut(&REFINE);
             state.busy = false;
@@ -935,7 +945,9 @@ fn settings_card(s: &App, p: &Pal) -> El {
                     state.message = None;
                     tx.instant();
                 }).build(&k).key("refine-context")))
-        .child(text("Context preview").font(widgets::BODY_MED).color(p.text))\n        .child(text(if state.include_context { context_preview(s) } else { "Context is disabled.".to_owned() }).font(widgets::BODY).color(p.muted).wrap())\n        .child(text("API keys are saved in the operating system credential store, not in settings. No source files or .env files are read. Race mode sends both requests; both providers may consume quota.").font(widgets::BODY).color(p.muted).wrap());
+        .child(text("Context preview").font(widgets::BODY_MED).color(p.text))
+        .child(text(if state.include_context { context_preview(s) } else { "Context is disabled.".to_owned() }).font(widgets::BODY).color(p.muted).wrap())
+        .child(text("API keys are saved in the operating system credential store, not in settings. No source files or .env files are read. Race mode sends both requests; both providers may consume quota.").font(widgets::BODY).color(p.muted).wrap());
     if let Some((message, error)) = &state.message {
         card = card.child(text(message.clone()).font(widgets::BODY).color(if *error { p.danger } else { p.accent }).wrap());
     }
