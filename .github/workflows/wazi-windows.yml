@@ -87,6 +87,31 @@ jobs:
           }
           Write-Host "Verified package contents in $package"
 
+      - name: Smoke-test Wazi Code startup
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'target/Wazi Code/Wazi Code.exe'
+          $stdout = Join-Path $env:RUNNER_TEMP 'wazi-startup.stdout.log'
+          $stderr = Join-Path $env:RUNNER_TEMP 'wazi-startup.stderr.log'
+          $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            Start-Sleep -Seconds 20
+            $process.Refresh()
+            if ($process.HasExited) {
+              Write-Host "Wazi Code exited during startup with code $($process.ExitCode)."
+              if (Test-Path $stdout) { Get-Content $stdout }
+              if (Test-Path $stderr) { Get-Content $stderr }
+              throw 'Wazi Code did not remain running for the 20-second startup smoke test.'
+            }
+            Write-Host "Wazi Code remained running for 20 seconds (PID $($process.Id))."
+          }
+          finally {
+            $process.Refresh()
+            if (!$process.HasExited) {
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            }
+          }
+
       - name: Create Windows ZIP and checksum
         shell: pwsh
         run: |
