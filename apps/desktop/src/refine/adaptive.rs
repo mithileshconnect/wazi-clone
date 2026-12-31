@@ -86,7 +86,13 @@ enum Confidence { High, Medium, Low }
 struct Classification { domains: Vec<(Domain, u8)>, intent: Intent, confidence: Confidence }
 
 fn count_matches(text: &str, terms: &[&str]) -> u8 {
-    terms.iter().filter(|term| text.contains(*term)).count().min(u8::MAX as usize) as u8
+    terms.iter().filter(|term| {
+        if term.len() <= 3 {
+            text.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == **term)
+        } else {
+            text.contains(*term)
+        }
+    }).count().min(u8::MAX as usize) as u8
 }
 
 fn classify(prompt: &str, context: &str) -> Classification {
