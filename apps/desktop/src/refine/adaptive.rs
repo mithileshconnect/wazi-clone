@@ -101,14 +101,21 @@ fn count_matches(text: &str, terms: &[&str]) -> u8 {
 fn classify(prompt: &str, context: &str) -> Classification {
     let prompt = prompt.to_ascii_lowercase();
     let context = context.to_ascii_lowercase();
+    let recent = recent_context_section(&context);
+    let followup = is_contextual_followup(&prompt);
     let mut scored = [
         Domain::ThreeD, Domain::Software, Domain::UiUx, Domain::Debugging, Domain::Game, Domain::AiMl,
         Domain::DevOps, Domain::Data, Domain::Automation, Domain::Creative, Domain::VideoAudio,
         Domain::Writing, Domain::Research,
     ].into_iter().map(|domain| {
         let mut score = count_matches(&prompt, domain.terms());
-        // Metadata is deliberately weak: it reinforces an explicit task signal, never overrides intent.
-        if score > 0 && context_mentions_domain(&context, domain) { score = score.saturating_add(1); }
+        // Project metadata only reinforces an explicit prompt signal. A short contextual
+        // follow-up may inherit domain signals from recent conversation, never from project type.
+        if score > 0 && context_mentions_domain(&context, domain) {
+            score = score.saturating_add(1);
+        } else if score == 0 && followup {
+            score = count_matches(recent, domain.terms()).min(3);
+        }
         (domain, score)
     }).filter(|(_, score)| *score > 0).collect::<Vec<_>>();
     scored.sort_by(|a, b| b.1.cmp(&a.1));
@@ -125,6 +132,17 @@ fn classify(prompt: &str, context: &str) -> Classification {
         .max_by_key(|(_, score)| *score).filter(|(_, score)| *score > 0)
         .map_or(Intent::Implement, |(intent, _)| intent);
     Classification { domains: scored, intent, confidence }
+}
+
+fn recent_context_section(context: &str) -> &str {
+    context.split_once("recent conversation (bounded excerpts):")
+        .map(|(_, recent)| recent.split("\nactive skill guidance").next().unwrap_or(recent))
+        .unwrap_or("")
+}
+
+fn is_contextual_followup(prompt: &str) -> bool {
+    ["this", "that", "it", "same", "continue", "also", "above", "previous", "next", "like before"]
+        .iter().any(|term| prompt.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == *term))
 }
 
 fn context_mentions_domain(context: &str, domain: Domain) -> bool {
