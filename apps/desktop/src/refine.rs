@@ -548,7 +548,8 @@ fn detect_project_types(directory: &str) -> Vec<&'static str> {
     checks.iter().filter_map(|(name, label)| root.join(name).is_file().then_some(*label)).collect()
 }
 
-\nfn context_preview(s: &App) -> String {
+
+fn context_preview(s: &App) -> String {
     let directory = s.composer_directory();
     let session_title = match &*s.route {
         Route::Session { id, .. } => s.session(id).map(|session| session.title.as_str().to_owned()).unwrap_or_default(),
@@ -560,7 +561,8 @@ fn detect_project_types(directory: &str) -> Vec<&'static str> {
     let guidance = crate::wazi::badge(s);
     project_context(&directory, &session_title, &selected_model, &selected_agent, &guidance)
 }
-\nfn input_changed(s: &mut App, tx: &mut Tx) {
+
+fn input_changed(s: &mut App, tx: &mut Tx) {
     s.kernel.slots.get_mut(&REFINE).message = None;
     tx.instant();
 }
