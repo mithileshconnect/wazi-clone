@@ -383,7 +383,6 @@ fn constraint_markers(text: &str) -> Vec<&'static str> {
         &["have not", "haven't"],
         &["will not", "won't"],
         &["without", "excluding", "not using"],
-        &["without", "excluding", "not using"],
         &["no", "none", "zero", "not any"],
         &["only", "just", "solely", "exclusively"],
         &["exactly", "precisely"],
@@ -424,7 +423,7 @@ fn constraint_markers(text: &str) -> Vec<&'static str> {
         .iter()
         .any(|marker| normalized.contains(&format!(" {marker} ")));
     if normalized.contains(" must ") && !compound_must_negative {
-        markers.push("must");
+        markers.push("required");
     }
     markers
 }
