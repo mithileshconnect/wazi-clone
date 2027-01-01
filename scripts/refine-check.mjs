@@ -40,6 +40,12 @@ check(
   "stale Undo allows same-click refinement",
 );
 check(/run_strategy\(&config, prompt, primary_key, secondary_key, &prompt_for_request\)/.test(main), "original prompt passed to provider validation");
+check(
+  /use self::context::project_context;/.test(main)
+    && /use self::provider::run_strategy;/.test(main)
+    && /pub\(super\) use self::settings::settings_card;/.test(main),
+  "refine submodules are explicitly imported relative to the refine module",
+);
 check(/fn checked_completion/.test(provider) && (provider.match(/checked_completion\(/g) ?? []).length >= 5, "primary/fallback/race validate candidates before acceptance");
 check(/numeric_markers\(original\) != numeric_markers\(refined\)/.test(adaptive) && /fn numeric_markers/.test(adaptive), "numeric and written-out quantities are protected");
 check(adaptive.includes("replace('’',") && adaptive.includes('"fix"') && adaptive.includes('"improve"') && adaptive.includes('"optimize"'), "custom instruction parser handles apostrophes and common verbs");

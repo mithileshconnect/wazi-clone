@@ -472,9 +472,9 @@ fn numeric_markers(text: &str) -> Vec<String> {
     }
 
     let tokens: Vec<String> = text.split_whitespace()
-        .map(|token| token.trim_matches(|ch: char| {
+        .flat_map(|token| token.trim_matches(|ch: char| {
             matches!(ch, ',' | ';' | ':' | '!' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'' | '.')
-        }).to_ascii_lowercase())
+        }).to_ascii_lowercase().split('-').map(str::to_owned).collect::<Vec<_>>())
         .collect();
     let mut markers = Vec::new();
     let mut index = 0;
@@ -484,13 +484,30 @@ fn numeric_markers(text: &str) -> Vec<String> {
             index += 1;
             continue;
         }
-        // Keep common dimensional labels such as 2D/3D/4K semantically rewritable.
-        if matches!(token.as_str(), "two" | "three" | "four" | "eight")
-            && tokens.get(index + 1).is_some_and(|next| matches!(next.as_str(), "d" | "k" | "dimensional" | "dimension" | "dimensions"))
-        {
+
+        // Normalize 3D / "three-dimensional" and 4K / "four K" as the same
+        // semantic labels, while still rejecting a rewrite that changes 3D into 4D.
+        if let Some((number, unit)) = ['d', 'k'].iter().find_map(|unit| {
+            token.strip_suffix(*unit)
+                .and_then(|digits| digits.parse::<u64>().ok())
+                .map(|number| (number, *unit))
+        }) {
+            markers.push(format!("{unit}:{number}"));
             index += 1;
             continue;
         }
+        if let Some(number) = number_word(token) {
+            if tokens.get(index + 1).is_some_and(|next| {
+                (next == "d" || next == "dimensional" || next == "dimension" || next == "dimensions")
+                    || (next == "k")
+            }) {
+                let unit = if tokens[index + 1] == "k" { 'k' } else { 'd' };
+                markers.push(format!("{unit}:{number}"));
+                index += 2;
+                continue;
+            }
+        }
+
         let compact = token.replace(',', "");
         let numeric = compact.parse::<f64>().ok().filter(|value| value.is_finite()).map(|value| {
             if value.fract() == 0.0 { format!("{value:.0}") } else { value.to_string() }

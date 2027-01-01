@@ -24,10 +24,10 @@ mod context;
 mod provider;
 mod settings;
 
-use context::project_context;
+use self::context::project_context;
 #[cfg(not(target_arch = "wasm32"))]
-use provider::run_strategy;
-pub(super) use settings::settings_card;
+use self::provider::run_strategy;
+pub(super) use self::settings::settings_card;
 
 use std::collections::{BTreeMap, VecDeque};
 
