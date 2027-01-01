@@ -276,6 +276,9 @@ pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, St
         // A marker completing a task noun phrase is task content, unless it begins a new
         // sentence. This keeps "build a service for refining prompts" intact while allowing
         // "build the service. For refining: make the output concise" as a suffix.
+        let marker_separator = after_marker.trim_start().chars().next().is_some_and(|ch| {
+            matches!(ch, ':' | ';' | ',' | '—' | '–' | '-' | '!')
+        });
         let task_phrase = [
             "feature", "function", "system", "tool", "workflow", "process", "logic", "task",
             "request", "support", "capability", "method", "command", "option", "screen",
@@ -291,10 +294,9 @@ pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, St
             "programs", "agents", "assistants", "scripts", "servers", "clients", "extensions",
             "plugins", "engines", "solutions",
         ].contains(&prefix_word.as_str());
-        if task_phrase && !prior_boundary { continue; }
-        let marker_separator = after_marker.trim_start().chars().next().is_some_and(|ch| {
-            matches!(ch, ':' | ';' | ',' | '—' | '–' | '-' | '!')
-        });
+        // A task noun blocks bare phrase matches, but an explicit separator after
+        // "for refining" marks a custom instruction rather than a noun phrase.
+        if task_phrase && !prior_boundary && !marker_separator { continue; }
         if prior_boundary || marker_separator {
             candidate = Some((pair[0].1, instruction.to_owned()));
         }

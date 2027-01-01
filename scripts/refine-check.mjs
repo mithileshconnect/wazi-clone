@@ -51,6 +51,10 @@ check(/numeric_markers\(original\) != numeric_markers\(refined\)/.test(adaptive)
 check(adaptive.includes("replace('’',") && adaptive.includes('"fix"') && adaptive.includes('"improve"') && adaptive.includes('"optimize"'), "custom instruction parser handles apostrophes and common verbs");
 check(adaptive.includes("let normalized_text = text.replace('’',"),
   "curly-apostrophe negative constraints are normalized");
+check(
+  /if task_phrase && !prior_boundary && !marker_separator/.test(adaptive),
+  "explicit custom-instruction separators override task-noun ambiguity",
+);
 check(adaptive.includes("Combine written compound numbers") && adaptive.includes("markers.push((tens + next).to_string())"),
   "compound number words preserve counts");
 check(/replace_text_recorded\(refined\.clone\(\)\)/.test(main) && /replace_text_recorded\(original\)/.test(main), "prompt apply and Undo use the composer's recorded composer API");
