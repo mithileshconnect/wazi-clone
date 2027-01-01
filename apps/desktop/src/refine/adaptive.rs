@@ -475,6 +475,12 @@ fn numeric_markers(text: &str) -> Vec<String> {
             _ => return None,
         })
     }
+    fn canonical_number(value: f64) -> String {
+        if value.fract() == 0.0 { format!("{value:.0}") } else { value.to_string() }
+    }
+    fn is_percent_word(word: &str) -> bool {
+        matches!(word, "percent" | "percentage" | "pct" | "%")
+    }
 
     let tokens: Vec<String> = text.split_whitespace()
         .flat_map(|token| token.trim_matches(|ch: char| {
@@ -522,26 +528,38 @@ fn numeric_markers(text: &str) -> Vec<String> {
                     | "first" | "second" | "third" | "fourth" | "fifth" | "sixth" | "seventh" | "eighth" | "ninth")
             }).and_then(|next| number_word(next)).and_then(|value| value.parse::<u64>().ok())
             {
-                markers.push((tens + next).to_string());
-                index += 2;
+                let percent_after_compound = tokens.get(index + 2).is_some_and(|next| is_percent_word(next));
+                let mut value = (tens + next) as f64;
+                if percent_after_compound {
+                    value /= 100.0;
+                }
+                markers.push(canonical_number(value));
+                index += if percent_after_compound { 3 } else { 2 };
                 continue;
             }
         }
 
-        let compact = token.replace(',', "");
-        let numeric = compact.parse::<f64>().ok().filter(|value| value.is_finite()).map(|value| {
-            if value.fract() == 0.0 { format!("{value:.0}") } else { value.to_string() }
-        }).or_else(|| {
-            ["st", "nd", "rd", "th"].iter().find_map(|suffix| {
-                compact.strip_suffix(suffix)
-                    .and_then(|digits| digits.parse::<u64>().ok())
-                    .map(|value| value.to_string())
+        let has_percent_suffix = token.ends_with('%');
+        let has_percent_word = tokens.get(index + 1).is_some_and(|next| is_percent_word(next));
+        let is_percent = has_percent_suffix || has_percent_word;
+        let compact = token.strip_suffix('%').unwrap_or(token).replace(',', "");
+        let numeric = compact.parse::<f64>().ok().filter(|value| value.is_finite())
+            .or_else(|| {
+                ["st", "nd", "rd", "th"].iter().find_map(|suffix| {
+                    compact.strip_suffix(suffix)
+                        .and_then(|digits| digits.parse::<u64>().ok())
+                        .map(|value| value as f64)
+                })
             })
-        });
-        if let Some(value) = numeric {
-            markers.push(value);
-        } else if let Some(value) = number_word(token) {
-            markers.push(value.to_owned());
+            .or_else(|| number_word(token).and_then(|value| value.parse::<f64>().ok()));
+        if let Some(mut value) = numeric {
+            if is_percent {
+                value /= 100.0;
+            }
+            markers.push(canonical_number(value));
+            if has_percent_word && !has_percent_suffix {
+                index += 1;
+            }
         } else if let Some((left, right)) = [':', '/', '×', 'x'].iter().find_map(|separator| {
             let mut parts = token.split(*separator);
             let left = parts.next()?;
@@ -551,8 +569,7 @@ fn numeric_markers(text: &str) -> Vec<String> {
                 && right.parse::<u64>().is_ok())
                 .then(|| (left, right))
         }) {
-            markers.push(left.to_owned());
-            markers.push(right.to_owned());
+            markers.push(format!("ratio:{left}:{right}"));
         }
         index += 1;
     }

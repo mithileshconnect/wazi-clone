@@ -62,8 +62,12 @@ check(
   /if task_phrase && !prior_boundary && !marker_separator/.test(adaptive),
   "explicit custom-instruction separators override task-noun ambiguity",
 );
-check(adaptive.includes("Combine written compound numbers") && adaptive.includes("markers.push((tens + next).to_string())"),
+check(adaptive.includes("Combine written compound numbers") && adaptive.includes("canonical_number(value)"),
   "compound number words preserve counts");
+check(
+  adaptive.includes("fn is_percent_word") && adaptive.includes("value /= 100.0"),
+  "equivalent fractions and percentages such as half and 50% normalize to the same value",
+);
 check(/replace_text_recorded\(refined\.clone\(\)\)/.test(main) && /replace_text_recorded\(original\)/.test(main), "prompt apply and Undo use the composer's recorded composer API");
 check(/fn refine_settings_row/.test(roles) && /pub fn title_model_section/.test(roles) && /refine_settings_section/.test(roles) && /super::roles::title_model_section/.test(models) && /super::roles::refine_settings_section/.test(models), "Refine settings are wired into Settings > Models in both roles modes");
 check(/Test & save/.test(settings) && /Fetch models/.test(settings) && /Strategy::Fallback/.test(provider) && /Strategy::Race/.test(provider), "provider discovery, key test/save, fallback and race controls remain");
