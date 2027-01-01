@@ -159,7 +159,6 @@ struct RefineConfig {
     secondary_model: String,
     strategy: Strategy,
     include_context: bool,
-    context_preview: String,
     primary_has_key: bool,
     secondary_has_key: bool,
 }
@@ -222,6 +221,7 @@ struct RefineUiState {
     secondary_key: TextEdit,
     strategy: Strategy,
     include_context: bool,
+    context_preview: String,
     primary_has_key: bool,
     secondary_has_key: bool,
     primary_models: Vec<String>,
