@@ -391,19 +391,19 @@ fn constraint_markers(text: &str) -> Vec<&'static str> {
         .collect::<Vec<_>>();
     let normalized = format!(" {} ", words.join(" "));
     const GROUPS: &[&[&str]] = &[
-        &["do not", "don't", "never"],
-        &["must not", "mustn't"],
-        &["should not", "shouldn't"],
-        &["cannot", "can't", "can not"],
-        &["is not", "isn't"],
-        &["are not", "aren't"],
-        &["was not", "wasn't"],
-        &["were not", "weren't"],
-        &["does not", "doesn't"],
-        &["did not", "didn't"],
-        &["has not", "hasn't"],
-        &["have not", "haven't"],
-        &["will not", "won't"],
+        &["do not", "don't", "dont", "never"],
+        &["must not", "mustn't", "mustnt"],
+        &["should not", "shouldn't", "shouldnt"],
+        &["cannot", "can't", "can not", "cant"],
+        &["is not", "isn't", "isnt"],
+        &["are not", "aren't", "arent"],
+        &["was not", "wasn't", "wasnt"],
+        &["were not", "weren't", "werent"],
+        &["does not", "doesn't", "doesnt"],
+        &["did not", "didn't", "didnt"],
+        &["has not", "hasn't", "hasnt"],
+        &["have not", "haven't", "havent"],
+        &["will not", "won't", "wont"],
         &["no", "none", "zero", "not any", "without", "not using"],
         &["only", "just", "solely", "exclusively"],
         &["exactly", "precisely"],
@@ -430,8 +430,10 @@ fn constraint_markers(text: &str) -> Vec<&'static str> {
     ]
     .iter()
     .any(|marker| normalized.contains(&format!(" {marker} ")))
-        || ["don't", "mustn't", "shouldn't", "can't", "isn't", "aren't", "wasn't",
-            "weren't", "doesn't", "didn't", "hasn't", "haven't", "won't"]
+        || ["don't", "dont", "mustn't", "mustnt", "shouldn't", "shouldnt", "can't", "cant",
+            "isn't", "isnt", "aren't", "arent", "wasn't", "wasnt", "weren't", "werent",
+            "doesn't", "doesnt", "didn't", "didnt", "hasn't", "hasnt", "haven't", "havent",
+            "won't", "wont"]
             .iter()
             .any(|marker| normalized.contains(&format!(" {marker} ")));
     if normalized.contains(" not ") && !compound_negative {
