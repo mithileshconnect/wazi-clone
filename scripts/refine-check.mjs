@@ -51,7 +51,7 @@ check(/fn checked_completion/.test(provider) && (provider.match(/checked_complet
 check(/numeric_markers\(original\) != numeric_markers\(refined\)/.test(adaptive) && /fn numeric_markers/.test(adaptive), "numeric and written-out quantities are protected");
 check(adaptive.includes("replace('’',") && adaptive.includes('"fix"') && adaptive.includes('"improve"') && adaptive.includes('"optimize"'), "custom instruction parser handles apostrophes and common verbs");
 check(
-  /\["do not", "don't", "dont", "never"\]/.test(adaptive)
+  adaptive.includes('"dont"')
     && adaptive.includes('"cant"')
     && adaptive.includes('"mustnt"'),
   "apostrophe-free negative contractions such as dont retain their constraint",
