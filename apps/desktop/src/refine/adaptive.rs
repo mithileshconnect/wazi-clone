@@ -211,14 +211,14 @@ pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, St
     let mut words: Vec<(String, usize, usize)> = Vec::new();
     let mut start = None;
     for (index, ch) in original.char_indices() {
-        if ch.is_alphanumeric() {
+        if ch.is_alphanumeric() || ((ch == '\'' || ch == '’') && start.is_some()) {
             start.get_or_insert(index);
         } else if let Some(word_start) = start.take() {
-            words.push((original[word_start..index].to_ascii_lowercase(), word_start, index));
+            words.push((original[word_start..index].replace('’', "'").to_ascii_lowercase(), word_start, index));
         }
     }
     if let Some(word_start) = start {
-        words.push((original[word_start..].to_ascii_lowercase(), word_start, original.len()));
+        words.push((original[word_start..].replace('’', "'").to_ascii_lowercase(), word_start, original.len()));
     }
 
     let mut candidate = None;
@@ -232,7 +232,7 @@ pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, St
         if instruction.is_empty() { continue; }
 
         let mut directive = instruction.split_whitespace().map(|word| {
-            word.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '\'').to_ascii_lowercase()
+            word.replace('’', "'").trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '\'').to_ascii_lowercase()
         });
         let mut first = directive.next().unwrap_or_default();
         if ["please", "kindly", "just"].contains(&first.as_str()) {
@@ -247,7 +247,20 @@ pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, St
             "sort", "output", "group", "prefer", "emphasize", "emphasise", "state",
             "shorter", "short", "brief", "concise", "clear", "clearer", "detailed",
             "professional", "formal", "casual", "simple", "structured", "readable",
-            "comprehensive", "specific",
+            "comprehensive", "specific", "fix", "improve", "improves", "improved", "improving",
+            "optimize", "optimise", "optimizes", "optimises", "optimized", "optimised",
+            "enhance", "enhances", "enhanced", "enhancing", "correct", "corrects", "corrected",
+            "adjust", "adjusts", "adjusted", "change", "changes", "changed", "update", "updates",
+            "updated", "refine", "refines", "refined", "polish", "polishes", "polished",
+            "debug", "debugs", "debugged", "repair", "repairs", "repaired", "modify", "modifies",
+            "modified", "implement", "implements", "implemented", "create", "creates", "created",
+            "build", "builds", "built", "generate", "generates", "generated", "design", "designs",
+            "designed", "dont", "cannot", "can't", "must", "should", "replace", "insert", "delete",
+            "align", "match", "require", "limit", "restrict", "increase", "decrease", "simplify",
+            "tighten", "reorder", "reformat", "switch", "configure", "connect", "test", "verify",
+            "check", "inspect", "review", "compare", "research", "find", "search", "fetch",
+            "download", "upload", "install", "uninstall", "run", "execute", "launch", "start",
+            "stop", "complete", "deliver", "render", "animate", "position", "place",
         ].contains(&first.as_str());
         if !imperative { continue; }
 
@@ -270,6 +283,13 @@ pub(super) fn extract_custom_refining_instruction(original: &str) -> (String, St
             "api", "service", "app", "application", "product", "website", "site", "repository",
             "repo", "project", "module", "class", "library", "package", "program", "agent",
             "assistant", "script", "server", "client", "extension", "plugin", "engine", "solution",
+            "features", "functions", "systems", "tools", "workflows", "processes", "tasks",
+            "requests", "supports", "capabilities", "methods", "commands", "options", "screens",
+            "interfaces", "settings", "buttons", "models", "prompts", "pipelines", "components",
+            "apis", "services", "apps", "applications", "products", "websites", "sites",
+            "repositories", "repos", "projects", "modules", "classes", "libraries", "packages",
+            "programs", "agents", "assistants", "scripts", "servers", "clients", "extensions",
+            "plugins", "engines", "solutions",
         ].contains(&prefix_word.as_str());
         if task_phrase && !prior_boundary { continue; }
         let marker_separator = after_marker.trim_start().chars().next().is_some_and(|ch| {
@@ -348,7 +368,9 @@ pub(super) fn protect_result(original: &str, refined: &str) -> String {
     for protected in protected_fragments(original) {
         if !refined.to_ascii_lowercase().contains(&protected.to_ascii_lowercase()) { return original.to_owned(); }
     }
-    if !constraints_preserved(original, refined) { return original.to_owned(); }
+    if !constraints_preserved(original, refined) || numeric_markers(original) != numeric_markers(refined) {
+        return original.to_owned();
+    }
     // Do not demand verbatim vocabulary overlap: valid paraphrases often use
     // different words while preserving the user's meaning. Reject only obvious
     // catastrophic truncation; exact technical fragments and explicit constraints
@@ -421,6 +443,83 @@ fn constraint_markers(text: &str) -> Vec<&'static str> {
     if normalized.contains(" must ") && !compound_must_negative {
         markers.push("required");
     }
+    markers
+}
+
+/// Compare numeric and written-out quantities as a sorted multiset. Rewording may reorder
+/// prose, but cannot silently change a count, size, duration, ordinal, or simple ratio.
+fn numeric_markers(text: &str) -> Vec<String> {
+    fn number_word(word: &str) -> Option<&'static str> {
+        Some(match word {
+            "zero" => "0", "one" | "single" | "once" | "first" => "1",
+            "two" | "double" | "twice" | "pair" | "couple" | "both" | "second" => "2",
+            "three" | "triple" | "thrice" | "third" => "3",
+            "four" | "fourth" => "4", "five" | "fifth" => "5",
+            "six" | "sixth" => "6", "seven" | "seventh" => "7",
+            "eight" | "eighth" => "8", "nine" | "ninth" => "9",
+            "ten" | "tenth" => "10", "eleven" | "eleventh" => "11",
+            "twelve" | "twelfth" | "dozen" => "12",
+            "thirteen" | "thirteenth" => "13", "fourteen" | "fourteenth" => "14",
+            "fifteen" | "fifteenth" => "15", "sixteen" | "sixteenth" => "16",
+            "seventeen" | "seventeenth" => "17", "eighteen" | "eighteenth" => "18",
+            "nineteen" | "nineteenth" => "19", "twenty" | "twentieth" | "score" => "20",
+            "thirty" | "thirtieth" => "30", "forty" | "fortieth" => "40",
+            "fifty" | "fiftieth" => "50", "sixty" | "sixtieth" => "60",
+            "seventy" | "seventieth" => "70", "eighty" | "eightieth" => "80",
+            "ninety" | "ninetieth" => "90", "half" => "0.5", "quarter" => "0.25",
+            _ => return None,
+        })
+    }
+
+    let tokens: Vec<String> = text.split_whitespace()
+        .map(|token| token.trim_matches(|ch: char| {
+            matches!(ch, ',' | ';' | ':' | '!' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'' | '.')
+        }).to_ascii_lowercase())
+        .collect();
+    let mut markers = Vec::new();
+    let mut index = 0;
+    while index < tokens.len() {
+        let token = &tokens[index];
+        if token.is_empty() {
+            index += 1;
+            continue;
+        }
+        // Keep common dimensional labels such as 2D/3D/4K semantically rewritable.
+        if matches!(token.as_str(), "two" | "three" | "four" | "eight")
+            && tokens.get(index + 1).is_some_and(|next| matches!(next.as_str(), "d" | "k" | "dimensional" | "dimension" | "dimensions"))
+        {
+            index += 1;
+            continue;
+        }
+        let compact = token.replace(',', "");
+        let numeric = compact.parse::<f64>().ok().filter(|value| value.is_finite()).map(|value| {
+            if value.fract() == 0.0 { format!("{value:.0}") } else { value.to_string() }
+        }).or_else(|| {
+            ["st", "nd", "rd", "th"].iter().find_map(|suffix| {
+                compact.strip_suffix(suffix)
+                    .and_then(|digits| digits.parse::<u64>().ok())
+                    .map(|value| value.to_string())
+            })
+        });
+        if let Some(value) = numeric {
+            markers.push(value);
+        } else if let Some(value) = number_word(token) {
+            markers.push(value.to_owned());
+        } else if let Some((left, right)) = [':', '/', '×', 'x'].iter().find_map(|separator| {
+            let mut parts = token.split(*separator);
+            let left = parts.next()?;
+            let right = parts.next()?;
+            (parts.next().is_none()
+                && left.parse::<u64>().is_ok()
+                && right.parse::<u64>().is_ok())
+                .then(|| (left, right))
+        }) {
+            markers.push(left.to_owned());
+            markers.push(right.to_owned());
+        }
+        index += 1;
+    }
+    markers.sort();
     markers
 }
 

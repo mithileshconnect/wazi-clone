@@ -1,0 +1,43 @@
+import { readFileSync } from "node:fs";
+
+const limits = {
+  "apps/desktop/src/refine.rs": 800,
+  "apps/desktop/src/refine/adaptive.rs": 800,
+  "apps/desktop/src/refine/context.rs": 800,
+  "apps/desktop/src/refine/provider.rs": 800,
+  "apps/desktop/src/refine/settings.rs": 800,
+};
+const files = new Map();
+let failures = 0;
+function check(ok, label) {
+  if (ok) console.log(`PASS  ${label}`);
+  else { console.error(`FAIL  ${label}`); failures += 1; }
+}
+function read(path) {
+  try { return readFileSync(path, "utf8"); }
+  catch (error) { check(false, `${path} readable: ${error.message}`); return ""; }
+}
+for (const [path, max] of Object.entries(limits)) {
+  const content = read(path);
+  files.set(path, content);
+  const lines = content.split(/\r?\n/).length;
+  check(lines <= max, `${path} <= ${max} lines (found ${lines})`);
+  check(!/^\s*#\[(?:test|cfg\s*\([^)]*\btest\b)/m.test(content), `${path} contains no forbidden test code`);
+}
+const main = files.get("apps/desktop/src/refine.rs") ?? "";
+const adaptive = files.get("apps/desktop/src/refine/adaptive.rs") ?? "";
+const provider = files.get("apps/desktop/src/refine/provider.rs") ?? "";
+const settings = files.get("apps/desktop/src/refine/settings.rs") ?? "";
+const roles = read("features/settings/src/pages/roles.rs");
+const models = read("features/settings/src/pages/models.rs");
+check(/snapshot\.original == snapshot\.refined \|\| s\.composer\.text != snapshot\.refined\s*\{\s*s\.composer_ext\.refine\.invalidate\(&scope\);\s*return false;/s.test(main), "stale Undo allows same-click refinement");
+check(/run_strategy\(&config, prompt, primary_key, secondary_key, &prompt_for_request\)/.test(main), "original prompt passed to provider validation");
+check(/fn checked_completion/.test(provider) && (provider.match(/checked_completion\(/g) ?? []).length >= 5, "primary/fallback/race validate candidates before acceptance");
+check(/numeric_markers\(original\) != numeric_markers\(refined\)/.test(adaptive) && /fn numeric_markers/.test(adaptive), "numeric and written-out quantities are protected");
+check(adaptive.includes("replace('’',") && adaptive.includes('"fix"') && adaptive.includes('"improve"') && adaptive.includes('"optimize"'), "custom instruction parser handles apostrophes and common verbs");
+check(/replace_text_recorded\(refined\.clone\(\)\)/.test(main) && /replace_text_recorded\(original\)/.test(main), "prompt apply and Undo use the composer's recorded composer API");
+check(/fn refine_settings_row/.test(roles) && /pub fn title_model_section/.test(roles) && /refine_settings_section/.test(roles) && /super::roles::title_model_section/.test(models) && /super::roles::refine_settings_section/.test(models), "Refine settings are wired into Settings > Models in both roles modes");
+check(/Test & save/.test(settings) && /Fetch models/.test(settings) && /Strategy::Fallback/.test(provider) && /Strategy::Race/.test(provider), "provider discovery, key test/save, fallback and race controls remain");
+check(/status_toast::fail/.test(main + settings) && !/status_toast::(?:say|success)\s*\(/.test(main + settings), "only error notifications are emitted");
+if (failures) { console.error(`Refinement checks failed: ${failures}`); process.exitCode = 1; }
+else console.log("Refinement source checks: all passed");
