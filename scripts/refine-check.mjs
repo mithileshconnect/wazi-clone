@@ -49,6 +49,10 @@ check(
 check(/fn checked_completion/.test(provider) && (provider.match(/checked_completion\(/g) ?? []).length >= 5, "primary/fallback/race validate candidates before acceptance");
 check(/numeric_markers\(original\) != numeric_markers\(refined\)/.test(adaptive) && /fn numeric_markers/.test(adaptive), "numeric and written-out quantities are protected");
 check(adaptive.includes("replace('’',") && adaptive.includes('"fix"') && adaptive.includes('"improve"') && adaptive.includes('"optimize"'), "custom instruction parser handles apostrophes and common verbs");
+check(adaptive.includes("let normalized_text = text.replace('’',"),
+  "curly-apostrophe negative constraints are normalized");
+check(adaptive.includes("Combine written compound numbers") && adaptive.includes("markers.push((tens + next).to_string())"),
+  "compound number words preserve counts");
 check(/replace_text_recorded\(refined\.clone\(\)\)/.test(main) && /replace_text_recorded\(original\)/.test(main), "prompt apply and Undo use the composer's recorded composer API");
 check(/fn refine_settings_row/.test(roles) && /pub fn title_model_section/.test(roles) && /refine_settings_section/.test(roles) && /super::roles::title_model_section/.test(models) && /super::roles::refine_settings_section/.test(models), "Refine settings are wired into Settings > Models in both roles modes");
 check(/Test & save/.test(settings) && /Fetch models/.test(settings) && /Strategy::Fallback/.test(provider) && /Strategy::Race/.test(provider), "provider discovery, key test/save, fallback and race controls remain");

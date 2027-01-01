@@ -382,7 +382,8 @@ pub(super) fn protect_result(original: &str, refined: &str) -> String {
 }
 
 fn constraint_markers(text: &str) -> Vec<&'static str> {
-    let words = text
+    let normalized_text = text.replace('’', "'");
+    let words = normalized_text
         .split(|ch: char| !ch.is_alphanumeric() && ch != '\'')
         .map(str::to_ascii_lowercase)
         .collect::<Vec<_>>();
@@ -503,6 +504,21 @@ fn numeric_markers(text: &str) -> Vec<String> {
             }) {
                 let unit = if tokens[index + 1] == "k" { 'k' } else { 'd' };
                 markers.push(format!("{unit}:{number}"));
+                index += 2;
+                continue;
+            }
+        }
+
+        // Combine written compound numbers such as "twenty-five" and "twenty five".
+        if let Some(tens) = number_word(token).and_then(|value| value.parse::<u64>().ok())
+            .filter(|value| (20..=90).contains(value) && value % 10 == 0)
+        {
+            if let Some(next) = tokens.get(index + 1).filter(|next| {
+                matches!(next.as_str(), "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine"
+                    | "first" | "second" | "third" | "fourth" | "fifth" | "sixth" | "seventh" | "eighth" | "ninth")
+            }).and_then(|next| number_word(next)).and_then(|value| value.parse::<u64>().ok())
+            {
+                markers.push((tens + next).to_string());
                 index += 2;
                 continue;
             }
