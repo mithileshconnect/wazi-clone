@@ -22,7 +22,7 @@ mod context;
 mod provider;
 mod settings;
 
-use self::context::project_context;
+use self::context::RefineContextSnapshot;
 #[cfg(not(target_arch = "wasm32"))]
 use self::provider::run_strategy;
 pub(super) use self::settings::settings_card;
@@ -159,6 +159,7 @@ struct RefineConfig {
     secondary_model: String,
     strategy: Strategy,
     include_context: bool,
+    context_preview: String,
     primary_has_key: bool,
     secondary_has_key: bool,
 }
@@ -245,6 +246,7 @@ impl Default for RefineUiState {
             secondary_key: TextEdit::new(""),
             strategy: defaults.strategy,
             include_context: defaults.include_context,
+            context_preview: String::new(),
             primary_has_key: false,
             secondary_has_key: false,
             primary_models: Vec::new(),
@@ -380,6 +382,12 @@ fn validate_config(config: &RefineConfig, primary_key_present: bool, secondary_k
 
 pub(crate) fn open_settings(s: &mut App, tx: &mut Tx) {
     ensure_loaded(s);
+    let context_preview = if s.kernel.slots.get(&REFINE).include_context {
+        RefineContextSnapshot::capture(s).build()
+    } else {
+        String::new()
+    };
+    s.kernel.slots.get_mut(&REFINE).context_preview = context_preview;
     s.close_picker(false);
     s.composer.focused = false;
     s.kernel.slots.get_mut(&REFINE).open = true;
@@ -468,17 +476,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
     let scope_for_reply = scope.clone();
     let prompt_for_request = prompt_original.clone();
     let custom_for_request = custom_refining.clone();
-    let directory = s.composer_directory();
-    let session_title = match &*s.route {
-        Route::Session { id, .. } => s.session(id).map(|session| session.title.to_string()).unwrap_or_default(),
-        _ => String::new(),
-    };
-    let selection = s.selection();
-    let selected_model = format!("{}/{}", selection.model.provider, selection.model.id);
-    let selected_agent = selection.agent.clone();
-    let guidance = crate::wazi::badge(s);
-    let recent_context = adaptive::recent_conversation_context(s);
-    let active_skill_context = crate::wazi::refine_context(s);
+    let context_snapshot = config.include_context.then(|| RefineContextSnapshot::capture(s));
     let config = RefineConfig {
         primary_endpoint: validate_endpoint(&config.primary_endpoint).unwrap_or(config.primary_endpoint),
         secondary_endpoint: if config.secondary_endpoint.trim().is_empty() { String::new() } else {
@@ -494,20 +492,7 @@ pub(crate) fn press(s: &mut App, tx: &mut Tx) {
         let result: Result<String, String> = Err("Prompt refinement requires the native desktop build.".to_owned());
         #[cfg(not(target_arch = "wasm32"))]
         let result = (|| {
-            let context = if config.include_context {
-                let mut context = project_context(&directory, &session_title, &selected_model, &selected_agent, &guidance);
-                if !recent_context.trim().is_empty() {
-                    context.push_str("\nRecent conversation (bounded excerpts):\n");
-                    context.push_str(&recent_context);
-                }
-                if let Some(skill) = active_skill_context.as_deref().filter(|value| !value.trim().is_empty()) {
-                    context.push_str("\nActive skill guidance (selected for this request):\n");
-                    context.push_str(skill);
-                }
-                context
-            } else {
-                String::new()
-            };
+            let context = context_snapshot.map(RefineContextSnapshot::build).unwrap_or_default();
             let prompt = adaptive::build_adaptive_request(&prompt_for_request, &context, &custom_for_request);
             let primary_key = secrets::get_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY)
                 .ok_or_else(|| "The primary API key is missing from the OS credential store. Open /refine settings and save it again.".to_owned())?;

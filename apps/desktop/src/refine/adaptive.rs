@@ -3,7 +3,7 @@
 use super::build_request;
 use crate::{App, Route};
 
-const MAX_ADAPTIVE_CONTEXT_BYTES: usize = 6 * 1024;
+pub(super) const MAX_ADAPTIVE_CONTEXT_BYTES: usize = 6 * 1024;
 const MAX_INSTRUCTION_BYTES: usize = 3 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,7 +198,7 @@ fn quality_signals(prompt: &str) -> u8 {
     signals.into_iter().filter(|hit| *hit).count() as u8
 }
 
-fn truncate_utf8(value: &str, max: usize) -> &str {
+pub(super) fn truncate_utf8(value: &str, max: usize) -> &str {
     if value.len() <= max { return value; }
     let mut end = max;
     while !value.is_char_boundary(end) { end -= 1; }

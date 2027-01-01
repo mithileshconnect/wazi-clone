@@ -156,16 +156,55 @@ fn detect_project_types(directory: &str) -> Vec<&'static str> {
 }
 
 
-pub(super) fn context_preview(s: &App) -> String {
-    let directory = s.composer_directory();
-    let session_title = match &*s.route {
-        Route::Session { id, .. } => s.session(id).map(|session| session.title.to_string()).unwrap_or_default(),
-        _ => String::new(),
-    };
-    let selection = s.selection();
-    let selected_model = format!("{}/{}", selection.model.provider, selection.model.id);
-    let selected_agent = selection.agent.clone();
-    let guidance = crate::wazi::badge(s);
-    project_context(&directory, &session_title, &selected_model, &selected_agent, &guidance)
+/// Immutable context captured at the moment the user opens settings or starts refinement.
+pub(super) struct RefineContextSnapshot {
+    directory: String,
+    session_title: String,
+    selected_model: String,
+    selected_agent: String,
+    guidance: String,
+    recent_context: String,
+    active_skill_context: Option<String>,
 }
+
+impl RefineContextSnapshot {
+    pub(super) fn capture(s: &App) -> Self {
+        let directory = s.composer_directory();
+        let session_title = match &*s.route {
+            Route::Session { id, .. } => s.session(id).map(|session| session.title.to_string()).unwrap_or_default(),
+            _ => String::new(),
+        };
+        let selection = s.selection();
+        Self {
+            directory,
+            session_title,
+            selected_model: format!("{}/{}", selection.model.provider, selection.model.id),
+            selected_agent: selection.agent.clone(),
+            guidance: crate::wazi::badge(s),
+            recent_context: adaptive::recent_conversation_context(s),
+            active_skill_context: crate::wazi::refine_context(s),
+        }
+    }
+
+    /// Perform allowlisted manifest reads on the worker and bound the exact context sent to the model.
+    pub(super) fn build(self) -> String {
+        let mut context = project_context(
+            &self.directory,
+            &self.session_title,
+            &self.selected_model,
+            &self.selected_agent,
+            &self.guidance,
+        );
+        if !self.recent_context.trim().is_empty() {
+            context.push_str("\nRecent conversation (bounded excerpts):\n");
+            context.push_str(&self.recent_context);
+        }
+        if let Some(skill) = self.active_skill_context.as_deref().filter(|value| !value.trim().is_empty()) {
+            context.push_str("\nActive skill guidance (selected for this request):\n");
+            context.push_str(skill);
+        }
+        adaptive::truncate_utf8(&context, adaptive::MAX_ADAPTIVE_CONTEXT_BYTES).to_owned()
+    }
+}
+
 

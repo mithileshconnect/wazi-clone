@@ -3,7 +3,7 @@ use super::*;
 use opencode_ui::{scroller::scroller, widgets::DialogKind};
 use rune::{col, row, spacer};
 use rune_kit::{ButtonVariant, Select, SelectAppearance, TextInput};
-use super::context::context_preview;
+use super::context::RefineContextSnapshot;
 #[cfg(not(target_arch = "wasm32"))]
 use super::provider::call_completion;
 #[cfg(not(target_arch = "wasm32"))]
@@ -400,13 +400,28 @@ pub(super) fn settings_card(s: &App, p: &Pal, layer: &mut Vec<El>) -> El {
             .child(widgets::button(if state.include_context { "Project context: On" } else { "Project context: Off" }, ButtonVariant::Ghost)
                 .disabled(busy)
                 .on_press(|s: &mut App, tx: &mut Tx| {
+                    let enabled = !s.kernel.slots.get(&REFINE).include_context;
+                    let preview = if enabled {
+                        RefineContextSnapshot::capture(s).build()
+                    } else {
+                        String::new()
+                    };
                     let state = s.kernel.slots.get_mut(&REFINE);
-                    state.include_context = !state.include_context;
+                    state.include_context = enabled;
+                    state.context_preview = preview;
                     state.message = None;
                     tx.instant();
                 }).build(&k).key("refine-context")))
         .child(text("Context preview").font(widgets::BODY_MED).color(p.text))
-        .child(text(if state.include_context { context_preview(s) } else { "Context is disabled.".to_owned() }).font(widgets::BODY).color(p.muted).wrap())
+        .child(text(if state.include_context {
+            if state.context_preview.is_empty() {
+                "No additional context is available for this composer.".to_owned()
+            } else {
+                state.context_preview.clone()
+            }
+        } else {
+            "Context is disabled.".to_owned()
+        }).font(widgets::BODY).color(p.muted).wrap())
         .child(text("API keys are saved in the operating system credential store, not in settings. No source files or .env files are read. Race mode sends both requests; both providers may consume quota.").font(widgets::BODY).color(p.muted).wrap());
 
     if let Some((message, error)) = &state.message {

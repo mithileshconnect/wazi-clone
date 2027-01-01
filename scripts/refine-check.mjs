@@ -66,6 +66,16 @@ check(adaptive.includes("Combine written compound numbers") && adaptive.includes
 check(/replace_text_recorded\(refined\.clone\(\)\)/.test(main) && /replace_text_recorded\(original\)/.test(main), "prompt apply and Undo use the composer's recorded composer API");
 check(/fn refine_settings_row/.test(roles) && /pub fn title_model_section/.test(roles) && /refine_settings_section/.test(roles) && /super::roles::title_model_section/.test(models) && /super::roles::refine_settings_section/.test(models), "Refine settings are wired into Settings > Models in both roles modes");
 check(/Test & save/.test(settings) && /Fetch models/.test(settings) && /Strategy::Fallback/.test(provider) && /Strategy::Race/.test(provider), "provider discovery, key test/save, fallback and race controls remain");
+check(
+  /struct RefineContextSnapshot/.test(context)
+    && /Recent conversation \(bounded excerpts\)/.test(context)
+    && /Active skill guidance \(selected for this request\)/.test(context)
+    && /adaptive::truncate_utf8/.test(context)
+    && /context_snapshot\.map\(RefineContextSnapshot::build\)/.test(main)
+    && /state\.context_preview\.clone\(\)/.test(settings)
+    && /RefineContextSnapshot::capture\(s\)/.test(settings + main),
+  "Settings preview displays the same bounded context snapshot sent to the provider",
+);
 check(/status_toast::fail/.test(main + settings) && !/status_toast::(?:say|success)\s*\(/.test(main + settings), "only error notifications are emitted");
 
 check(
