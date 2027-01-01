@@ -107,7 +107,7 @@ check(
   "UI imports are owned by the split module that uses them",
 );
 const forgetStart = settings.indexOf("fn forget_keys(");
-const forgetEnd = settings.indexOf("pub(super) fn settings_card(", forgetStart);
+const forgetEnd = settings.indexOf("pub(crate) fn settings_card(", forgetStart);
 const forgetKeys = forgetStart >= 0 && forgetEnd > forgetStart ? settings.slice(forgetStart, forgetEnd) : "";
 check(
   forgetKeys.includes("secrets::delete_in")
