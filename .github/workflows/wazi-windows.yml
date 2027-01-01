@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - feature/refine-multi-provider-settings
+      - v3
     paths:
       - 'apps/**'
       - 'crates/**'
@@ -52,8 +53,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows MSVC target installation failed.' }
 
       - name: Run repository guardrails
-        if: github.ref == 'refs/heads/feature/refine-multi-provider-settings'
-        continue-on-error: true
+        if: github.ref == 'refs/heads/v3'
         shell: pwsh
         run: |
           ./scripts/guardrails.ps1
@@ -98,7 +98,7 @@ jobs:
       - name: Create Windows ZIP and checksum
         shell: pwsh
         run: |
-          $version = '0.9.0'
+          $version = '3.0.0-refine'
           $package = Join-Path $PWD 'target/Wazi Code'
           $out = Join-Path $PWD 'target/Wazi-Code-Windows'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
