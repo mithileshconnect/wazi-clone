@@ -30,7 +30,15 @@ const provider = files.get("apps/desktop/src/refine/provider.rs") ?? "";
 const settings = files.get("apps/desktop/src/refine/settings.rs") ?? "";
 const roles = read("features/settings/src/pages/roles.rs");
 const models = read("features/settings/src/pages/models.rs");
-check(/snapshot\.original == snapshot\.refined \|\| s\.composer\.text != snapshot\.refined\s*\{\s*s\.composer_ext\.refine\.invalidate\(&scope\);\s*return false;/s.test(main), "stale Undo allows same-click refinement");
+const staleStart = main.indexOf("if snapshot.original == snapshot.refined || s.composer.text != snapshot.refined");
+const staleEnd = main.indexOf("let original = snapshot.original.clone();", staleStart);
+const staleUndo = staleStart >= 0 && staleEnd > staleStart ? main.slice(staleStart, staleEnd) : "";
+check(
+  staleUndo.includes("s.composer_ext.refine.invalidate(&scope);")
+    && staleUndo.includes("return false;")
+    && !staleUndo.includes("return true;"),
+  "stale Undo allows same-click refinement",
+);
 check(/run_strategy\(&config, prompt, primary_key, secondary_key, &prompt_for_request\)/.test(main), "original prompt passed to provider validation");
 check(/fn checked_completion/.test(provider) && (provider.match(/checked_completion\(/g) ?? []).length >= 5, "primary/fallback/race validate candidates before acceptance");
 check(/numeric_markers\(original\) != numeric_markers\(refined\)/.test(adaptive) && /fn numeric_markers/.test(adaptive), "numeric and written-out quantities are protected");
