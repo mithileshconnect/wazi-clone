@@ -9,11 +9,9 @@ use opencode_plugin_runtime::secrets::{self, SecretValue};
 use opencode_ui::{
     dialog::DialogSize,
     palette::{Pal, kit},
-    scroller::scroller,
-    widgets::{self, DialogKind, Fit},
+    widgets::{self, Fit},
 };
-use rune::{El, Key, TextEdit, TextStyle, Tx, col, row, spacer, text};
-use rune_kit::{ButtonVariant, Select, SelectAppearance, TextInput};
+use rune::{El, Key, TextEdit, TextStyle, Tx, text};
 use serde_json::{Value, json};
 
 use crate::{App, Route, pickers::PickerHost as _};

@@ -57,5 +57,15 @@ check(/replace_text_recorded\(refined\.clone\(\)\)/.test(main) && /replace_text_
 check(/fn refine_settings_row/.test(roles) && /pub fn title_model_section/.test(roles) && /refine_settings_section/.test(roles) && /super::roles::title_model_section/.test(models) && /super::roles::refine_settings_section/.test(models), "Refine settings are wired into Settings > Models in both roles modes");
 check(/Test & save/.test(settings) && /Fetch models/.test(settings) && /Strategy::Fallback/.test(provider) && /Strategy::Race/.test(provider), "provider discovery, key test/save, fallback and race controls remain");
 check(/status_toast::fail/.test(main + settings) && !/status_toast::(?:say|success)\s*\(/.test(main + settings), "only error notifications are emitted");
+
+check(
+  !main.includes("scroller::scroller")
+    && !main.includes("widgets::{self, DialogKind")
+    && !main.includes("SelectAppearance")
+    && !main.includes("TextInput")
+    && settings.includes("scroller::scroller")
+    && settings.includes("SelectAppearance"),
+  "UI imports are owned by the split module that uses them",
+);
 if (failures) { console.error(`Refinement checks failed: ${failures}`); process.exitCode = 1; }
 else console.log("Refinement source checks: all passed");

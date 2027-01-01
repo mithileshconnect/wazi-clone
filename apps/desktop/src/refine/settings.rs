@@ -1,5 +1,8 @@
 use super::*;
 
+use opencode_ui::{scroller::scroller, widgets::DialogKind};
+use rune::{col, row, spacer};
+use rune_kit::{ButtonVariant, Select, SelectAppearance, TextInput};
 use super::context::context_preview;
 #[cfg(not(target_arch = "wasm32"))]
 use super::provider::call_completion;
