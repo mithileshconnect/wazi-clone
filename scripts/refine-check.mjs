@@ -42,7 +42,7 @@ check(
 );
 check(/run_strategy\(&config, prompt, primary_key, secondary_key, &prompt_for_request\)/.test(main), "original prompt passed to provider validation");
 check(
-  /use self::context::project_context;/.test(main)
+  /use self::context::RefineContextSnapshot;/.test(main)
     && /use self::provider::run_strategy;/.test(main)
     && /pub\(super\) use self::settings::settings_card;/.test(main),
   "refine submodules are explicitly imported relative to the refine module",
