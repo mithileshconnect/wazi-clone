@@ -362,45 +362,6 @@ pub(super) fn protect_result(original: &str, refined: &str) -> String {
     refined.to_owned()
 }
 
-fn content_words(text: &str) -> std::collections::HashSet<String> {
-    const STOP: &[&str] = &[
-        "a", "an", "the", "and", "or", "but", "if", "then", "so", "to", "of", "in", "on",
-        "at", "for", "from", "with", "without", "by", "as", "is", "are", "was", "were",
-        "be", "been", "being", "it", "its", "this", "that", "these", "those", "i", "we",
-        "you", "your", "my", "our", "they", "them", "their", "he", "she", "what", "which",
-        "who", "when", "where", "why", "how", "do", "does", "did", "have", "has", "had",
-        "can", "could", "would", "should", "will", "shall", "may", "might", "must", "just",
-        "very", "really",
-    ];
-    text.split(|ch: char| !ch.is_alphanumeric())
-        .filter(|word| word.chars().count() > 2 && !STOP.contains(&word.to_ascii_lowercase().as_str()))
-        .map(str::to_ascii_lowercase)
-        .collect()
-}
-
-fn content_word_coverage(original: &str, refined: &str) -> f32 {
-    let source = content_words(original);
-    // Short prompts remain eligible for ordinary improvements. Detailed prompts get both
-    // whole-prompt and per-sentence checks so a dropped sentence cannot hide in the average.
-    if source.len() < 12 { return 1.0; }
-    let output = content_words(refined);
-    let overall = source.intersection(&output).count() as f32 / source.len() as f32;
-
-    let mut clauses = 0usize;
-    for segment in original.split(|ch: char| matches!(ch, '.' | '!' | '?' | ';' | '\n')) {
-        let terms = content_words(segment);
-        if terms.is_empty() { continue; }
-        clauses += 1;
-        let retained = terms.intersection(&output).count();
-        let required = if terms.len() <= 2 {
-            terms.len()
-        } else {
-            ((terms.len() as f32) * 0.55).ceil() as usize
-        };
-        if retained < required { return 0.0; }
-    }
-    if clauses == 0 { 1.0 } else { overall }
-}
 fn constraint_markers(text: &str) -> Vec<&'static str> {
     let words = text
         .split(|ch: char| !ch.is_alphanumeric() && ch != '\'')
@@ -423,14 +384,14 @@ fn constraint_markers(text: &str) -> Vec<&'static str> {
         &["will not", "won't"],
         &["never", "do not", "don't"],
         &["without", "excluding"],
-        &["no", "none", "zero"],
+        &["no", "none", "zero", "not any"],
         &["only", "just", "solely", "exclusively"],
         &["exactly", "precisely"],
-        &["at least", "minimum"],
-        &["at most", "maximum"],
-        &["unless"],
-        &["except"],
-        &["required", "mandatory"],
+        &["at least", "minimum", "no fewer than"],
+        &["at most", "maximum", "no more than"],
+        &["unless", "if not"],
+        &["except", "excluding"],
+        &["must", "required", "mandatory", "necessary"],
     ];
     let mut markers = GROUPS
         .iter()
