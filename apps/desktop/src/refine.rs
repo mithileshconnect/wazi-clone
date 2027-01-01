@@ -553,7 +553,6 @@ pub(crate) fn toolbar(s: &App, p: &Pal, _scope: &str) -> Vec<El> {
     let scope = scope_key(s);
     let active = s.composer_ext.refine.get(&scope).is_some_and(|draft| draft.original != draft.refined && draft.refined == s.composer.text);
     let busy = s.kernel.slots.get(&REFINE).busy;
-    let k = kit(p);
     let label = if active { "Undo" } else { "Refine" };
     let key = format!("composer-refine-{scope}");
     let mut refine = session_view::composer::ghost_with(

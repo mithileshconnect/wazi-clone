@@ -92,6 +92,12 @@ check(
 check(/status_toast::fail/.test(main + settings) && !/status_toast::(?:say|success)\s*\(/.test(main + settings), "only error notifications are emitted");
 
 check(
+  settings.includes("pub(crate) fn settings_card(")
+    && main.includes("pub(super) use self::settings::settings_card;")
+    && !main.includes("let k = kit(p);"),
+  "settings card is re-exportable and toolbar has no unused local",
+);
+check(
   !main.includes("scroller::scroller")
     && !main.includes("widgets::{self, DialogKind")
     && !main.includes("SelectAppearance")

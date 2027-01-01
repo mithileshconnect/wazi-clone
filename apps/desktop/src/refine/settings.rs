@@ -385,7 +385,7 @@ fn forget_keys(s: &mut App, _tx: &mut Tx) {
     });
 }
 
-pub(super) fn settings_card(s: &App, p: &Pal, layer: &mut Vec<El>) -> El {
+pub(crate) fn settings_card(s: &App, p: &Pal, layer: &mut Vec<El>) -> El {
     let k = kit(p);
     let state = s.kernel.slots.get(&REFINE);
     let busy = state.busy;
