@@ -59,6 +59,10 @@ check(
 check(adaptive.includes("let normalized_text = text.replace('’',"),
   "curly-apostrophe negative constraints are normalized");
 check(
+  /\["only", "just", "solely", "exclusively", "merely", "simply"/.test(adaptive),
+  "just/merely/simply constraints are treated as equivalent",
+);
+check(
   /if task_phrase && !prior_boundary && !marker_separator/.test(adaptive),
   "explicit custom-instruction separators override task-noun ambiguity",
 );
