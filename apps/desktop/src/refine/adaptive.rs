@@ -352,9 +352,13 @@ pub(super) fn protect_result(original: &str, refined: &str) -> String {
         if !refined.to_ascii_lowercase().contains(&protected.to_ascii_lowercase()) { return original.to_owned(); }
     }
     if !constraints_preserved(original, refined) { return original.to_owned(); }
-    // A refinement must not collapse detailed user feedback into a generic summary.
-    // If too much of the meaningful vocabulary disappears, prefer the exact user draft.
-    if content_word_coverage(original, refined) < 0.58 { return original.to_owned(); }
+    // Do not demand verbatim vocabulary overlap: valid paraphrases often use
+    // different words while preserving the user's meaning. Reject only obvious
+    // catastrophic truncation; exact technical fragments and explicit constraints
+    // are checked independently above.
+    if original_words >= 80 && refined_words < (original_words / 5).max(20) {
+        return original.to_owned();
+    }
     refined.to_owned()
 }
 
