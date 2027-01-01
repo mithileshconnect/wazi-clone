@@ -26,6 +26,7 @@ for (const [path, max] of Object.entries(limits)) {
 }
 const main = files.get("apps/desktop/src/refine.rs") ?? "";
 const adaptive = files.get("apps/desktop/src/refine/adaptive.rs") ?? "";
+const context = files.get("apps/desktop/src/refine/context.rs") ?? "";
 const provider = files.get("apps/desktop/src/refine/provider.rs") ?? "";
 const settings = files.get("apps/desktop/src/refine/settings.rs") ?? "";
 const roles = read("features/settings/src/pages/roles.rs");
