@@ -369,7 +369,7 @@ fn constraint_markers(text: &str) -> Vec<&'static str> {
         .collect::<Vec<_>>();
     let normalized = format!(" {} ", words.join(" "));
     const GROUPS: &[&[&str]] = &[
-        &["do not", "don't"],
+        &["do not", "don't", "never"],
         &["must not", "mustn't"],
         &["should not", "shouldn't"],
         &["cannot", "can't", "can not"],
@@ -382,8 +382,8 @@ fn constraint_markers(text: &str) -> Vec<&'static str> {
         &["has not", "hasn't"],
         &["have not", "haven't"],
         &["will not", "won't"],
-        &["never", "do not", "don't"],
-        &["without", "excluding"],
+        &["without", "excluding", "not using"],
+        &["without", "excluding", "not using"],
         &["no", "none", "zero", "not any"],
         &["only", "just", "solely", "exclusively"],
         &["exactly", "precisely"],
@@ -391,7 +391,7 @@ fn constraint_markers(text: &str) -> Vec<&'static str> {
         &["at most", "maximum", "no more than"],
         &["unless", "if not"],
         &["except", "excluding"],
-        &["must", "required", "mandatory", "necessary"],
+        &["required", "mandatory", "necessary"],
     ];
     let mut markers = GROUPS
         .iter()
