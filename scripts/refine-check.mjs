@@ -63,6 +63,10 @@ check(
   "just/merely/simply constraints are treated as equivalent",
 );
 check(
+  /\["do not", "don't", "dont", "never", "avoid", "refrain from", "instead of"/.test(adaptive),
+  "negative constraints accept common avoid/refrain/instead-of paraphrases",
+);
+check(
   /if task_phrase && !prior_boundary && !marker_separator/.test(adaptive),
   "explicit custom-instruction separators override task-noun ambiguity",
 );
