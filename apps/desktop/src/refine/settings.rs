@@ -323,31 +323,63 @@ fn model_select(s: &App, p: &Pal, primary: bool, layer: &mut Vec<El>) -> El {
 
 fn forget_keys(s: &mut App, _tx: &mut Tx) {
     ensure_loaded(s);
-    if s.kernel.slots.get(&REFINE).busy {
-        return;
-    }
+    let (primary_expected, secondary_expected) = {
+        let state = s.kernel.slots.get(&REFINE);
+        if state.busy {
+            return;
+        }
+        (state.primary_has_key, state.secondary_has_key)
+    };
     s.kernel.slots.get_mut(&REFINE).busy = true;
     let store = secrets::default_store();
     s.job(move |_server| {
         #[cfg(target_arch = "wasm32")]
-        let removed = false;
+        let (primary_has_key, secondary_has_key, removed) =
+            (primary_expected, secondary_expected, false);
         #[cfg(not(target_arch = "wasm32"))]
-        let removed = if secrets::available_in(&store) {
-            secrets::delete_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY);
-            secrets::delete_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY);
-            true
+        let (primary_has_key, secondary_has_key, removed) = if secrets::available_in(&store) {
+            // A false delete result means either absent or backend failure. Read first so an
+            // already-absent key is not treated as a failed deletion; retain the UI's known
+            // presence state as a fail-closed fallback if the first read is unavailable.
+            let primary_before = primary_expected
+                || secrets::get_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY).is_some();
+            let secondary_before = secondary_expected
+                || secrets::get_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY).is_some();
+            let primary_delete_ok = !primary_before
+                || secrets::delete_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY);
+            let secondary_delete_ok = !secondary_before
+                || secrets::delete_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY);
+            let primary_remaining = secrets::get_in(&store, KEYRING_NAMESPACE, PRIMARY_KEY).is_some();
+            let secondary_remaining = secrets::get_in(&store, KEYRING_NAMESPACE, SECONDARY_KEY).is_some();
+            let removed = primary_delete_ok
+                && secondary_delete_ok
+                && !primary_remaining
+                && !secondary_remaining;
+            (
+                primary_remaining || (primary_before && !primary_delete_ok),
+                secondary_remaining || (secondary_before && !secondary_delete_ok),
+                removed,
+            )
         } else {
-            false
+            (primary_expected, secondary_expected, false)
         };
         Box::new(move |s: &mut App, tx: &mut Tx| {
             let state = s.kernel.slots.get_mut(&REFINE);
             state.busy = false;
-            state.primary_has_key = false;
-            state.secondary_has_key = false;
+            state.primary_has_key = primary_has_key;
+            state.secondary_has_key = secondary_has_key;
             let config = config_from_ui(state);
             persist_config(&config);
-            state.message = Some((if removed { "Saved API keys cleared from the OS credential store.".to_owned() } else { "Key storage is unavailable in this build.".to_owned() }, !removed));
-
+            if removed {
+                state.message = Some((
+                    "Saved API keys cleared from the OS credential store.".to_owned(),
+                    false,
+                ));
+            } else {
+                let message = "Could not confirm that every saved API key was cleared. The remaining-key state was retained; try again.";
+                state.message = Some((message.to_owned(), true));
+                crate::status_toast::fail(s, "Refine settings", message);
+            }
             tx.animated();
         }) as crate::jobs::Apply
     });

@@ -100,5 +100,17 @@ check(
     && settings.includes("SelectAppearance"),
   "UI imports are owned by the split module that uses them",
 );
+const forgetStart = settings.indexOf("fn forget_keys(");
+const forgetEnd = settings.indexOf("pub(super) fn settings_card(", forgetStart);
+const forgetKeys = forgetStart >= 0 && forgetEnd > forgetStart ? settings.slice(forgetStart, forgetEnd) : "";
+check(
+  forgetKeys.includes("secrets::delete_in")
+    && forgetKeys.includes("primary_delete_ok")
+    && forgetKeys.includes("secondary_delete_ok")
+    && forgetKeys.includes("state.primary_has_key = primary_has_key;")
+    && forgetKeys.includes("state.secondary_has_key = secondary_has_key;")
+    && forgetKeys.includes("status_toast::fail"),
+  "Forget saved keys confirms deletion and retains key state on failure",
+);
 if (failures) { console.error(`Refinement checks failed: ${failures}`); process.exitCode = 1; }
 else console.log("Refinement source checks: all passed");
