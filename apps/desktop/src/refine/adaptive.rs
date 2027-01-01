@@ -421,13 +421,13 @@ fn constraint_markers(text: &str) -> Vec<&'static str> {
         &["has not", "hasn't"],
         &["have not", "haven't"],
         &["will not", "won't"],
-        &["never"],
-        &["without"],
-        &["no"],
-        &["only"],
-        &["exactly"],
-        &["at least"],
-        &["at most"],
+        &["never", "do not", "don't"],
+        &["without", "excluding"],
+        &["no", "none", "zero"],
+        &["only", "just", "solely", "exclusively"],
+        &["exactly", "precisely"],
+        &["at least", "minimum"],
+        &["at most", "maximum"],
         &["unless"],
         &["except"],
         &["required", "mandatory"],
@@ -487,7 +487,11 @@ fn protected_fragments(text: &str) -> Vec<String> {
     for token in text.split_whitespace() {
         let clean = token.trim_matches(|c: char| matches!(c, ',' | ';' | ':' | '!' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\''));
         if clean.is_empty() { continue; }
-        let protected = clean.chars().any(|c| c.is_ascii_digit()) || clean.contains('/') || clean.contains('\\') || clean.contains('_') || clean.contains("://");
+        // Short everyday forms such as 2D/3D/4K are commonly rewritten as words.
+        // Preserve longer numeric identifiers (e.g. 120b, 720p, version strings)
+        // and path/URL-like tokens, but do not reject a semantic paraphrase of 3D.
+        let has_numeric_identifier = clean.chars().any(|c| c.is_ascii_digit()) && clean.len() >= 4;
+        let protected = has_numeric_identifier || clean.contains('/') || clean.contains('\\') || clean.contains('_') || clean.contains("://");
         if protected && clean.len() <= 160 {
             let candidate = clean.trim_end_matches(['.', ',']);
             if !candidate.is_empty() && !out.iter().any(|item| item == candidate) { out.push(candidate.to_owned()); }
